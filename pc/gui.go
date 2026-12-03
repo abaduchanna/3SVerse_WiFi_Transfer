@@ -105,7 +105,7 @@ func openBrowser(url string) {
                         if _, err := os.Stat(exe); err != nil {
                                 continue
                         }
-                        if exec.Command(exe, "--app="+url, "--window-size=1180,820").Start() == nil {
+                        if exec.Command(exe, "--app="+url, "--window-size=1180,820", centeredPosArg(1180, 820)).Start() == nil {
                                 return
                         }
                 }

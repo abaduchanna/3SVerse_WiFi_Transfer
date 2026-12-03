@@ -7,3 +7,6 @@ package main
 func openAppWindow(url string) bool {
 	return false
 }
+
+// centeredPosArg is only used by the Windows browser fallback.
+func centeredPosArg(w, h int) string { return "" }

@@ -15,6 +15,7 @@ import (
         "os"
         "path/filepath"
         "runtime"
+        "strconv"
         "unsafe"
 
         "github.com/jchv/go-webview2"
@@ -154,4 +155,21 @@ func closeOrphanWebView() {
         if hwnd != 0 {
                 post.Call(hwnd, 0x0010 /*WM_CLOSE*/, 0, 0)
         }
+}
+
+// centeredPosArg - "--window-position=x,y" that centers a w x h browser
+// app-mode window on the primary screen (Edge/Chrome otherwise cascade it
+// from the top-left). Values are logical pixels, same unit as --window-size.
+func centeredPosArg(w, h int) string {
+	gsm := windows.NewLazySystemDLL("user32.dll").NewProc("GetSystemMetrics")
+	sw, _, _ := gsm.Call(0) // SM_CXSCREEN
+	sh, _, _ := gsm.Call(1) // SM_CYSCREEN
+	x, y := (int(sw)-w)/2, (int(sh)-h)/2
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	return "--window-position=" + strconv.Itoa(x) + "," + strconv.Itoa(y)
 }
