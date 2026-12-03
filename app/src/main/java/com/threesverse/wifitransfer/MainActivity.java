@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
     private static final String RX_SUBDIR = "3SVerse WiFi Transfer";
 
     private boolean dark;
-    private int bg, card, textMain, textSub, accentDark, line, dimText;
+    private int bg, card, textMain, textSub, accentDark, line;
 
     private EditText ipInput;
     private TextView status;
@@ -135,6 +135,28 @@ public class MainActivity extends Activity {
         requestNotificationsIfNeeded();
     }
 
+    // Looping background animators: paused while the app is in the background
+    // (no reason to burn battery on an invisible screen) and never started
+    // when the user turned animations off in Accessibility settings.
+    private final List<ObjectAnimator> bgAnims = new ArrayList<>();
+
+    private void startBg(ObjectAnimator a) {
+        bgAnims.add(a);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) a.start();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        for (ObjectAnimator a : bgAnims) if (a.isStarted()) a.pause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        for (ObjectAnimator a : bgAnims) if (a.isPaused()) a.resume();
+    }
+
     private void colors() {
         // 3SVerse Studio palette (same tokens as the PC app / 3sverse.com)
         bg = dark ? Color.rgb(7, 6, 11) : Color.rgb(245, 241, 230);
@@ -143,7 +165,6 @@ public class MainActivity extends Activity {
         textSub = dark ? Color.rgb(155, 151, 179) : Color.rgb(107, 104, 128);
         accentDark = dark ? Color.rgb(110, 231, 239) : Color.rgb(14, 124, 140);
         line = dark ? Color.rgb(35, 33, 48) : Color.rgb(230, 228, 238);
-        dimText = dark ? Color.rgb(94, 90, 117) : Color.rgb(160, 175, 168);
     }
 
     // ------------------------------------------------------------------
@@ -422,8 +443,8 @@ public class MainActivity extends Activity {
         ringFloat.setInterpolator(new AccelerateDecelerateInterpolator());
         ringFloat.setRepeatCount(ObjectAnimator.INFINITE);
         ringFloat.setRepeatMode(ObjectAnimator.REVERSE);
-        ringSpin.start();
-        ringFloat.start();
+        startBg(ringSpin);
+        startBg(ringFloat);
         bgLayer.addView(ring);
 
         ImageView orb = new ImageView(this);
@@ -447,8 +468,8 @@ public class MainActivity extends Activity {
         orbFloat.setInterpolator(new AccelerateDecelerateInterpolator());
         orbFloat.setRepeatCount(ObjectAnimator.INFINITE);
         orbFloat.setRepeatMode(ObjectAnimator.REVERSE);
-        orbSpin.start();
-        orbFloat.start();
+        startBg(orbSpin);
+        startBg(orbFloat);
         bgLayer.addView(orb);
 
         ScrollView outer = new ScrollView(this);
@@ -601,7 +622,17 @@ public class MainActivity extends Activity {
         name.setTextColor(checked ? accentDark : textMain);
         name.setTypeface(n.dir ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         name.setSingleLine(true);
-        name.setPadding(dp(2), dp(8), dp(2), dp(8));
+        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        name.setPadding(dp(4), dp(8), dp(4), dp(8));
+        name.setMinHeight(dp(48));
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        if (n.dir) {
+            android.util.TypedValue tv = new android.util.TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
+            name.setBackgroundResource(tv.resourceId);
+            name.setContentDescription((expanded.contains(n.docId) ? "Collapse " : "Expand ")
+                    + "folder " + n.name);
+        }
         name.setOnClickListener(v -> {
             if (!n.dir) return;
             if (expanded.contains(n.docId)) expanded.remove(n.docId);
