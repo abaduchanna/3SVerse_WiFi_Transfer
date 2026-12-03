@@ -135,8 +135,9 @@ const guiHTML = `<!DOCTYPE html>
 /* 3SVerse boot splash: pure CSS on <html>, paints before the page body */
 html{background:#07060b}
 html.booting::before{content:'';position:fixed;inset:0;z-index:2147483646;background:url(/assets/logo.png) center 42%/min(62vw,300px) auto no-repeat,#07060b}
-html.booting::after{content:'WIFI TRANSFER  \00B7  STARTING';position:fixed;left:0;right:0;top:calc(42% + 64px);z-index:2147483647;text-align:center;font:600 11px/1 Roboto,Segoe UI,sans-serif;letter-spacing:.3em;color:#8b87a0;padding-bottom:26px;background:linear-gradient(90deg,#6ee7ef,#b57cf4,#e83dcc) center bottom/72px 3px no-repeat}
-html.booting-out::before,html.booting-out::after{opacity:0;transition:opacity .35s ease}
+html.booting::after{content:'WIFI TRANSFER  \00B7  STARTING';position:fixed;left:50%;width:300px;margin-left:-150px;top:calc(42% + 64px);z-index:2147483647;text-align:center;font:600 11px/1 Roboto,Segoe UI,sans-serif;letter-spacing:.3em;color:#8b87a0;padding-bottom:26px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent) -60px 100%/60px 3px no-repeat,linear-gradient(90deg,#6ee7ef,#b57cf4,#e83dcc) 0 100%/0 3px no-repeat,linear-gradient(#232130,#232130) 0 100%/100% 3px no-repeat;animation:bootfill 2.4s cubic-bezier(.2,.7,.3,1) forwards,bootshine 1.2s linear infinite}
+@keyframes bootfill{0%{background-size:60px 3px,0 3px,100% 3px}35%{background-size:60px 3px,55% 3px,100% 3px}100%{background-size:60px 3px,92% 3px,100% 3px}}@keyframes bootshine{from{background-position:-60px 100%,0 100%,0 100%}to{background-position:300px 100%,0 100%,0 100%}}html.booting-out::after{animation:none;background-size:60px 3px,100% 3px,100% 3px;transition:background-size .2s ease,opacity .35s ease .15s}@media (prefers-reduced-motion:reduce){html.booting::after{animation:none;background-size:0 3px,60% 3px,100% 3px}}
+html.booting-out::before{opacity:0;transition:opacity .35s ease .15s}html.booting-out::after{opacity:0}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font:14px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:#07060b;color:#f5f1e6;min-height:100vh;overflow-x:hidden}
 .mono{font-family:'DM Mono',ui-monospace,'Cascadia Mono',Menlo,monospace}
