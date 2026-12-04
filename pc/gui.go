@@ -163,7 +163,7 @@ header img{height:60px;display:block}
    color ke kardo"): title word in brand cyan, eyebrow line cyan. */
 header h1{font-size:15px;font-weight:700;letter-spacing:.2em;margin-top:4px}
 header h1 .hl{color:#6ee7ef}
-header .sub{font-size:9.5px;letter-spacing:.3em;color:#6ee7ef}
+header .sub{font-size:10.5px;letter-spacing:.3em;color:#6ee7ef}
 .chip{display:inline-flex;align-items:center;gap:8px;background:#0d0c14;border:1px solid #232130;border-radius:999px;padding:7px 16px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#9b97b3;margin-bottom:22px}
 .chip .dot{width:8px;height:8px;border-radius:50%;background:#c7ef70;box-shadow:0 0 10px #c7ef70}
 .chip.busy .dot{background:#6ee7ef;box-shadow:0 0 10px #6ee7ef;animation:pulse 1s ease-in-out infinite}
@@ -171,7 +171,7 @@ header .sub{font-size:9.5px;letter-spacing:.3em;color:#6ee7ef}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
 @media (max-width:640px){.grid{grid-template-columns:repeat(2,1fr)}}
 .card{background:#0d0c14;border:1px solid #232130;border-radius:14px;padding:16px}
-.card .k{font-size:8.5px;letter-spacing:.16em;color:#9b97b3;text-transform:uppercase}
+.card .k{font-size:10.5px;letter-spacing:.14em;color:#9b97b3;text-transform:uppercase}
 .card .v{font-size:22px;font-weight:700;margin-top:6px;color:#f5f1e6}
 .card .v.cy{color:#6ee7ef}.card .v.lime{color:#c7ef70}.card .v.mag{color:#e44bd7}
 .folder{margin-bottom:14px}
@@ -182,15 +182,17 @@ header .sub{font-size:9.5px;letter-spacing:.3em;color:#6ee7ef}
 .btn-primary:hover{filter:brightness(1.1)}
 .btn-ghost{background:transparent;border:1px solid #232130;color:#b9b5cc;font-weight:500}
 .btn-ghost:hover{border-color:#6ee7ef;color:#6ee7ef}
+.btn:focus-visible,#log:focus-visible{outline:2px solid #6ee7ef;outline-offset:2px}
+.btn:active{transform:translateY(1px)}
 .hint{font-size:11px;color:#9b97b3;margin-top:9px;line-height:1.6}
 .logwrap{margin-top:4px}
-.logwrap h2{font-size:9.5px;letter-spacing:.24em;color:#6ee7ef;font-weight:500;margin-bottom:9px}
+.logwrap h2{font-size:10.5px;letter-spacing:.24em;color:#6ee7ef;font-weight:500;margin-bottom:9px}
 #log{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#b9b5cc;background:#12101a;border:1px solid #232130;border-radius:12px;padding:12px;height:150px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
 /* Fixed brand footer, the 3SVerse standard used by ALL four surfaces
    (xfer PC + xfer Android + Studio exe + Studio Android): 32px strip,
    bg #0d0c14, top border #232130, developed-by CENTER + version RIGHT,
    text #c7cbe0 (user: "xfer ka footer bhi standardize kardo"). */
-footer{position:fixed;left:0;right:0;bottom:0;z-index:2;height:32px;line-height:31px;text-align:center;font-size:9px;font-weight:700;letter-spacing:.12em;color:#c7cbe0;background:#0d0c14;border-top:1px solid #232130;padding:0 12px}
+footer{position:fixed;left:0;right:0;bottom:0;z-index:2;height:32px;line-height:31px;text-align:center;font-size:10px;font-weight:700;letter-spacing:.12em;color:#c7cbe0;background:#0d0c14;border-top:1px solid #232130;padding:0 12px}
 footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.08em;color:#8b87a0}
 </style></head><body>
 <div id="bgart" aria-hidden="true">
@@ -203,7 +205,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <h1 class="mono">3SVERSE WIFI <span class="hl">TRANSFER</span></h1>
 <div class="sub mono">PC RECEIVER &middot; PHONE &rarr; PC &middot; LOCAL WIFI &middot; NO CLOUD</div>
 </header>
-<div class="chip" id="chip"><span class="dot"></span><span id="chiptext">Waiting for the phone&hellip;</span></div>
+<div class="chip" id="chip" role="status" aria-live="polite"><span class="dot"></span><span id="chiptext">Waiting for the phone&hellip;</span></div>
 <div class="grid">
 <div class="card"><div class="k">Files received</div><div class="v cy" id="s-files">0</div></div>
 <div class="card"><div class="k">Data received</div><div class="v" id="s-bytes">0 B</div></div>
@@ -211,7 +213,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <div class="card"><div class="k">Free space</div><div class="v lime" id="s-free">&mdash;</div></div>
 </div>
 <div class="card folder">
-<div class="k" style="font-size:8.5px;letter-spacing:.16em;color:#9b97b3;text-transform:uppercase;margin-bottom:8px">Save folder</div>
+<div class="k" style="margin-bottom:8px">Save folder</div>
 <div class="row">
 <div class="path mono" id="s-dir">&hellip;</div>
 <button class="btn btn-primary" onclick="openFolder()">Open folder</button>
@@ -219,7 +221,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <div class="hint">Files land here from the phone app. To use a different folder, restart the receiver with <span class="mono">-dir D:\MyFolder</span>. The dashboard URL is <span class="mono" id="s-url">&hellip;</span> (any browser on this WiFi can open it).</div>
 </div>
 <div class="card">
-<div class="k" style="font-size:8.5px;letter-spacing:.16em;color:#9b97b3;text-transform:uppercase;margin-bottom:10px">Send to phone (PC &rarr; phone)</div>
+<div class="k" style="margin-bottom:10px">Send to phone (PC &rarr; phone)</div>
 <div class="row">
 <button class="btn btn-primary" onclick="document.getElementById('pick-files').click()">Add files</button>
 <button class="btn btn-ghost" onclick="document.getElementById('pick-folder').click()">Add folder</button>
@@ -235,7 +237,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 </div>
 <div class="card logwrap">
 <h2>RECEIVE LOG</h2>
-<div id="log">Waiting for the phone app on the same WiFi&hellip;</div>
+<div id="log" role="log" aria-live="polite" tabindex="0">Waiting for the phone app on the same WiFi&hellip;</div>
 </div>
 <footer class="mono">DEVELOPED BY WWW.3SVERSE.COM<span class="ver" id="s-ver">v?</span></footer>
 </div>
