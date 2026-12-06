@@ -251,7 +251,10 @@ public class MainActivity extends Activity {
         eg.setCornerRadius(dp(10));
         eg.setStroke(dp(1), line);
         ipInput.setBackground(eg);
-        ipInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        ipInput.setPadding(dp(12), 0, dp(12), 0);
+        ipInput.setMinHeight(dp(48));
+        ipInput.setGravity(Gravity.CENTER_VERTICAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(ipInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -305,6 +308,7 @@ public class MainActivity extends Activity {
 
         rootLabel = label("Main folder: (not chosen yet)", 12, false, textSub);
         c2.addView(rootLabel);
+        c2.addView(space(8));
 
         Button pickBtn = btn("Choose the Main Folder (Internal Storage)");
         pickBtn.setOnClickListener(v -> pickFolder());
@@ -369,15 +373,17 @@ public class MainActivity extends Activity {
         c3.addView(space(6));
         fileText = label("", 12, false, textSub);
         c3.addView(fileText);
+        c3.addView(space(6));
         fileBar = bar();
         c3.addView(fileBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(10)));
-        c3.addView(space(8));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
+        c3.addView(space(14));
         totalText = label("", 12, false, textSub);
         c3.addView(totalText);
+        c3.addView(space(6));
         totalBar = bar();
         c3.addView(totalBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(10)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(8)));
         root.addView(c3);
         root.addView(space(10));
 
@@ -689,10 +695,60 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private ProgressBar bar() {
+        // Rounded track + rounded fill that fills the whole view height
+        // (the stock horizontal style draws a thin line floating in the
+        // middle of its box, which read as misaligned).
         ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         p.setMax(10000);
-        p.getProgressDrawable().setColorFilter(accentDark, android.graphics.PorterDuff.Mode.SRC_IN);
+        p.setIndeterminate(false);
+        GradientDrawable track = new GradientDrawable();
+        track.setColor(line);
+        track.setCornerRadius(dp(4));
+        GradientDrawable fill = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.rgb(110, 231, 239), Color.rgb(228, 75, 215)});
+        fill.setCornerRadius(dp(4));
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{track,
+                        new android.graphics.drawable.ClipDrawable(fill, Gravity.START,
+                                android.graphics.drawable.ClipDrawable.HORIZONTAL)});
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.progress);
+        p.setProgressDrawable(ld);
+        p.setMinimumHeight(dp(8));
+        if (Build.VERSION.SDK_INT >= 29) {
+            p.setMinHeight(dp(8));
+            p.setMaxHeight(dp(8));
+        }
         return p;
+    }
+
+    /** One geometry for every button: 48dp tall, centred text, no
+     * elevation animator (the stock one lifts the button on press, which
+     * made rows jump up and down). Feedback is an instant scale/alpha on
+     * touch-down instead. */
+    private void shape(Button b) {
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(48));
+        b.setMinimumHeight(dp(48));
+        b.setGravity(Gravity.CENTER);
+        b.setIncludeFontPadding(false);
+        b.setPadding(dp(16), 0, dp(16), 0);
+        b.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    v.animate().scaleX(0.97f).scaleY(0.97f).alpha(0.85f).setDuration(80).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160).start();
+                    break;
+            }
+            return false;
+        });
     }
 
     private Button btn(String s) {
@@ -718,7 +774,7 @@ public class MainActivity extends Activity {
         sl.addState(new int[]{android.R.attr.state_pressed}, gPress);
         sl.addState(new int[]{}, g);
         b.setBackground(sl);
-        b.setPadding(dp(14), dp(10), dp(14), dp(10));
+        shape(b);
         return b;
     }
 
@@ -746,7 +802,7 @@ public class MainActivity extends Activity {
         b.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_pressed}, {}},
                 new int[]{Color.rgb(110, 231, 239), rest}));
-        b.setPadding(dp(14), dp(10), dp(14), dp(10));
+        shape(b);
         return b;
     }
 
