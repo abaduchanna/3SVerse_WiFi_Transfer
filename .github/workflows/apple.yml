@@ -76,6 +76,7 @@ jobs:
 
       - name: Build iOS IPA (unsigned, for sideloading)
         working-directory: ios
+        shell: bash -eo pipefail {0}
         run: |
           brew install xcodegen >/dev/null
           sed -i '' "s/MARKETING_VERSION: \"0.0.0\"/MARKETING_VERSION: \"${VERSION}\"/; s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${BUILD}\"/" project.yml
