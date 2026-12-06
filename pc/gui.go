@@ -52,7 +52,13 @@ func serveBytes(w http.ResponseWriter, ctype string, b []byte) {
 func (sv *Server) serveStats(w http.ResponseWriter, _ *http.Request) {
         sv.st.mu.Lock()
         files, bytes, speed := sv.st.filesDone, sv.st.bytesDone, sv.st.speed
+        planBytes, planFiles := sv.st.planBytes, sv.st.planFiles
+        planDone := sv.st.wireBytes - sv.st.planWireStart
+        planFilesDone := sv.st.filesDone - sv.st.planFileStart
         sv.st.mu.Unlock()
+        if planDone > planBytes {
+                planDone = planBytes // retries resend bytes; never show >100%
+        }
         var free uint64 = 0
         if us, err := diskUsage(sv.root); err == nil {
                 free = us.Free
@@ -63,6 +69,9 @@ func (sv *Server) serveStats(w http.ResponseWriter, _ *http.Request) {
                 "free": free, "version": version, "dir": sv.root,
                 "ip": lanIP(), "port": port, "uptime": int(time.Since(startedAt).Seconds()),
                 "outbox": oc, "outboxBytes": ob,
+                "planBytes": planBytes, "planDone": planDone,
+                "planFiles": planFiles, "planFilesDone": planFilesDone,
+                "band": wifiBand(),
         })
         w.Header().Set("Content-Type", "application/json")
         _, _ = w.Write(body)
@@ -175,6 +184,13 @@ header .sub{font-size:10.5px;letter-spacing:.3em;color:#6ee7ef}
 .card .v{font-size:22px;font-weight:700;margin-top:6px;color:#f5f1e6}
 .card .v.cy{color:#6ee7ef}.card .v.lime{color:#c7ef70}.card .v.mag{color:#e44bd7}
 .folder{margin-bottom:14px}
+.prog{margin-bottom:14px}
+.prog .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.prog .pct{font-size:22px;font-weight:700;color:#f5f1e6}
+.track{height:10px;border-radius:999px;background:#12101a;border:1px solid #232130;overflow:hidden;margin:10px 0 8px}
+.fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#6ee7ef,#e44bd7);transition:width .9s linear}
+.prog.idle .fill{background:#2a2838}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
 .folder .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .folder .path{font-size:12px;color:#f5f1e6;background:#12101a;border:1px solid #232130;border-radius:10px;padding:10px 12px;flex:1;min-width:220px;word-break:break-all}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;border-radius:11px;padding:11px 18px;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:.04em;text-decoration:none}
@@ -211,6 +227,11 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <div class="card"><div class="k">Data received</div><div class="v" id="s-bytes">0 B</div></div>
 <div class="card"><div class="k">Speed</div><div class="v mag" id="s-speed">0 B/s</div></div>
 <div class="card"><div class="k">Free space</div><div class="v lime" id="s-free">&mdash;</div></div>
+</div>
+<div class="card prog idle" id="prog" role="progressbar" aria-label="Transfer progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<div class="top"><div class="k">Transfer progress</div><div class="pct" id="p-pct">&mdash;</div></div>
+<div class="track"><div class="fill" id="p-fill"></div></div>
+<div class="hint" id="p-text" style="margin-top:0">Start a transfer on the phone &mdash; the bar fills live.</div>
 </div>
 <div class="card folder">
 <div class="k" style="margin-bottom:8px">Save folder</div>
@@ -252,6 +273,16 @@ document.getElementById('s-free').textContent=human(s.free);
 document.getElementById('s-dir').textContent=s.dir;
 document.getElementById('s-url').textContent='http://'+s.ip+':'+s.port+'/';
 document.getElementById('s-ver').textContent='v'+s.version;
+var pb=document.getElementById('prog');
+if(s.planBytes>0){
+var pct=Math.min(100,100*s.planDone/s.planBytes);
+var left=s.planBytes-s.planDone, eta=s.speed>0?Math.round(left/s.speed):-1;
+var etaTxt=pct>=100?'done':(eta<0?'—':(eta>=3600?Math.floor(eta/3600)+'h '+Math.floor(eta%3600/60)+'m':eta>=60?Math.floor(eta/60)+'m '+(eta%60)+'s':eta+'s'));
+document.getElementById('p-fill').style.width=pct.toFixed(1)+'%';
+document.getElementById('p-pct').textContent=pct.toFixed(pct<10?1:0)+'%';
+document.getElementById('p-text').textContent=Math.min(s.planFilesDone,s.planFiles)+' / '+s.planFiles+' files · '+human(s.planDone)+' / '+human(s.planBytes)+' · ETA '+etaTxt+(s.band?' · WiFi '+s.band:'');
+pb.setAttribute('aria-valuenow',Math.round(pct));pb.classList.toggle('idle',pct>=100);
+}
 var busy=s.speed>0;
 var chip=document.getElementById('chip');
 var txt=document.getElementById('chiptext');

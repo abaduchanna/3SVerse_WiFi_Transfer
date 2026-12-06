@@ -16,6 +16,10 @@
 //      GET  /hello            -> {"ok":true,"app":...,"free":<bytes>,"outbox":N,"outboxBytes":B}
 //      GET  /manifest         -> {"ok":true,"files":{"rel/path":size,...}}  (resume)
 //      PUT  /file?path=<rel>  -> streams body to <save>/<rel> (atomic .part rename)
+//      PUT  /chunk?path=<rel>&off=<o>&total=<t> -> one byte range of a big file;
+//                                the phone sends several ranges in parallel and
+//                                the file is renamed once every range landed
+//      GET  /outbox/file + Range -> one byte range (parallel PC -> phone)
 //      POST /done             -> summary
 //      GET  /outbox/list      -> {"ok":true,"files":[{"name":...,"size":...},..]}
 //      GET  /outbox/file?name=<rel> -> streams one outbox file (removed after)
@@ -47,7 +51,7 @@ const (
         port      = 8765
         discPort  = 8766
         discMagic = "3SVERSE-XFER"
-        version   = "1.4.11"
+        version   = "1.6.0"
 )
 
 var driveRe = regexp.MustCompile(`^[A-Za-z]:`)
@@ -114,10 +118,22 @@ type Stats struct {
         wireBytes int64
         lastT     time.Time
         lastWire  int64
+        // parts: rel -> (offset -> length) of byte ranges fully written for an
+        // in-progress chunked upload. A set, not a sum, so a retried range that
+        // the server already stored is never counted twice.
+        parts    map[string]map[int64]int64
+        lastLogT time.Time
+        // plan: what the phone announced for the running transfer (POST
+        // /plan) - drives the dashboard progress bar + ETA.
+        planFiles     int64
+        planBytes     int64
+        planWireStart int64
+        planFileStart int64
+        planAt        time.Time
 }
 
 func NewStats(root string) *Stats {
-        s := &Stats{manifest: map[string]int64{}, lastT: time.Now()}
+        s := &Stats{manifest: map[string]int64{}, parts: map[string]map[int64]int64{}, lastT: time.Now()}
         filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
                 if err != nil {
                         return nil
@@ -291,6 +307,8 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
                 sv.writeJSON(w, map[string]interface{}{
                         "ok": true, "app": "3SVerse WiFi Transfer", "version": version,
                         "free": free, "outbox": oc, "outboxBytes": ob,
+                        "caps": []string{"chunk", "range"},
+                        "band": wifiBand(),
                 })
 
         case r.URL.Path == "/manifest" && r.Method == "GET":
@@ -304,6 +322,24 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
         case r.URL.Path == "/file" && r.Method == "PUT":
                 sv.handleFile(w, r)
+
+        case r.URL.Path == "/plan" && r.Method == "POST":
+                var body struct {
+                        Files int64 `json:"files"`
+                        Bytes int64 `json:"bytes"`
+                }
+                if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err == nil {
+                        sv.st.mu.Lock()
+                        sv.st.planFiles, sv.st.planBytes = body.Files, body.Bytes
+                        sv.st.planWireStart, sv.st.planFileStart = sv.st.wireBytes, sv.st.filesDone
+                        sv.st.planAt = time.Now()
+                        sv.st.mu.Unlock()
+                }
+                r.Body.Close()
+                sv.writeJSON(w, map[string]interface{}{"ok": true})
+
+        case r.URL.Path == "/chunk" && r.Method == "PUT":
+                sv.handleChunk(w, r)
 
         case r.URL.Path == "/outbox" && r.Method == "POST":
                 sv.handleOutboxPut(w, r)
@@ -380,6 +416,13 @@ func (sv *Server) handleOutboxGet(w http.ResponseWriter, r *http.Request) {
         }
         defer f.Close()
         fi, err := f.Stat()
+        if err == nil && r.Header.Get("Range") != "" {
+                // parallel ranged pull: the phone acks with /outbox/done once
+                // every range is saved, so nothing is removed here.
+                w.Header().Set("Content-Type", "application/octet-stream")
+                http.ServeContent(w, r, filepath.Base(path), fi.ModTime(), f)
+                return
+        }
         if err != nil {
                 sv.writeJSONCode(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "error": err.Error()})
                 return
@@ -423,8 +466,104 @@ func (sv *Server) handleFile(w http.ResponseWriter, r *http.Request) {
         sv.st.bytesDone += n
         f, b := sv.st.filesDone, sv.st.bytesDone
         sv.st.mu.Unlock()
-        fmt.Printf("  [+] %s  (%s)   total: %d files / %s\n", rel, human(n), f, human(b))
+        sv.logFile(rel, n, f, b)
         sv.writeJSON(w, map[string]interface{}{"ok": true, "size": n})
+}
+
+// logFile prints big files always and small ones at most ~4x a second:
+// thousands of console writes per minute were measurably slowing the
+// receive loop on Windows (conhost output is synchronous).
+func (sv *Server) logFile(rel string, n, files, bytes int64) {
+        sv.st.mu.Lock()
+        quiet := n < 8<<20 && time.Since(sv.st.lastLogT) < 250*time.Millisecond
+        if !quiet {
+                sv.st.lastLogT = time.Now()
+        }
+        sv.st.mu.Unlock()
+        if !quiet {
+                fmt.Printf("  [+] %s  (%s)   total: %d files / %s\n", rel, human(n), files, human(bytes))
+        }
+}
+
+// handleChunk writes one byte range of a large file. Ranges of the same file
+// arrive in parallel on separate connections; each opens its own handle and
+// writes at its offset into <rel>.part (pre-sized to the total). The upload
+// that completes the last missing range renames the file into place.
+func (sv *Server) handleChunk(w http.ResponseWriter, r *http.Request) {
+        q := r.URL.Query()
+        rel, err := sanitizeRel(q.Get("path"))
+        var off, total int64
+        if err == nil {
+                _, err = fmt.Sscan(q.Get("off"), &off)
+        }
+        if err == nil {
+                _, err = fmt.Sscan(q.Get("total"), &total)
+        }
+        if err == nil && (off < 0 || total <= 0 || off >= total || r.ContentLength <= 0 || off+r.ContentLength > total) {
+                err = fmt.Errorf("bad range")
+        }
+        if err != nil {
+                sv.writeJSONCode(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": err.Error()})
+                return
+        }
+        final := filepath.Join(sv.root, filepath.FromSlash(rel))
+        tmp := final + ".part"
+        n, err := writeRange(r, tmp, off, total, sv.st.addWireBytes)
+        if err == nil && n != r.ContentLength {
+                err = fmt.Errorf("short range: %d of %d", n, r.ContentLength)
+        }
+        if err != nil {
+                sv.writeJSONCode(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "error": err.Error()})
+                return
+        }
+        sv.st.mu.Lock()
+        got := sv.st.parts[rel]
+        if got == nil {
+                got = map[int64]int64{}
+                sv.st.parts[rel] = got
+        }
+        got[off] = n
+        var have int64
+        for _, l := range got {
+                have += l
+        }
+        complete := have >= total
+        if complete {
+                delete(sv.st.parts, rel)
+        }
+        sv.st.mu.Unlock()
+        if complete {
+                if err := os.Rename(tmp, final); err != nil {
+                        sv.writeJSONCode(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "error": err.Error()})
+                        return
+                }
+                sv.st.mu.Lock()
+                sv.st.manifest[rel] = total
+                sv.st.filesDone++
+                sv.st.bytesDone += total
+                f, b := sv.st.filesDone, sv.st.bytesDone
+                sv.st.mu.Unlock()
+                sv.logFile(rel, total, f, b)
+        }
+        sv.writeJSON(w, map[string]interface{}{"ok": true, "complete": complete})
+}
+
+func writeRange(r *http.Request, dst string, off, total int64, onChunk func(int)) (int64, error) {
+        if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+                return 0, err
+        }
+        f, err := os.OpenFile(dst, os.O_RDWR|os.O_CREATE, 0o644)
+        if err != nil {
+                return 0, err
+        }
+        defer f.Close()
+        if fi, err := f.Stat(); err == nil && fi.Size() != total {
+                f.Truncate(total) // pre-size once: no fragmentation, no gaps
+        }
+        bufp := copyBufPool.Get().(*[]byte)
+        defer copyBufPool.Put(bufp)
+        progress := io.TeeReader(r.Body, progressWriter(onChunk))
+        return io.CopyBuffer(io.NewOffsetWriter(f, off), progress, *bufp)
 }
 
 var copyBufPool = sync.Pool{New: func() interface{} {
@@ -500,6 +639,10 @@ func main() {
                 fmt.Println("Cannot create outbox folder:", err)
                 os.Exit(1)
         }
+        // band switch BEFORE reading the IP: a new network can mean a new lease
+        if !hasArg("-no-band") {
+                preferFiveGHz()
+        }
         ip := lanIP()
         dash := fmt.Sprintf("http://127.0.0.1:%d/", port)
         fmt.Println("==================================================")
@@ -507,6 +650,9 @@ func main() {
         fmt.Println("==================================================")
         fmt.Println("  Phone sends to  :  " + ip + ":" + fmt.Sprint(port))
         fmt.Println("  Save folder     :  " + saveDir)
+        if b := wifiBand(); b != "" {
+                fmt.Println("  WiFi band       :  " + b)
+        }
         fmt.Println("  (to change save folder:  3SVerse-WiFi-Transfer-PC.exe -dir D:\\MyFolder)")
         fmt.Println("--------------------------------------------------")
         ensureFirewall()
@@ -568,8 +714,38 @@ func main() {
                 os.Exit(0)
         }()
 
-        if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+        ln, lerr := net.Listen("tcp", srv.Addr)
+        if lerr != nil {
+                fmt.Println("Server error:", lerr)
+                os.Exit(1)
+        }
+        if err := srv.Serve(bigBufListener{ln.(*net.TCPListener)}); err != nil && err != http.ErrServerClosed {
                 fmt.Println("Server error:", err)
                 os.Exit(1)
         }
+}
+
+// bigBufListener gives every accepted connection 4 MB socket buffers so a
+// WiFi link with bursty latency keeps the TCP window full (Windows default
+// receive buffers cap a single stream well below 5 GHz WiFi speed).
+type bigBufListener struct{ *net.TCPListener }
+
+func (l bigBufListener) Accept() (net.Conn, error) {
+        c, err := l.AcceptTCP()
+        if err != nil {
+                return nil, err
+        }
+        c.SetReadBuffer(4 << 20)
+        c.SetWriteBuffer(4 << 20)
+        c.SetKeepAlive(true)
+        return c, nil
+}
+
+func hasArg(a string) bool {
+        for _, x := range os.Args[1:] {
+                if x == a {
+                        return true
+                }
+        }
+        return false
 }

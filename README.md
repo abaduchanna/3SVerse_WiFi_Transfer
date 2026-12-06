@@ -16,7 +16,9 @@ your TP-Link (or any) router at the maximum speed both devices support — typic
 - **Auto-discovery** — start the PC server, open the app on the phone: PC address fills in automatically (UDP broadcast). Manual IP entry also supported.
 - **Firewall auto-setup** — the exe adds the Windows inbound rules (TCP 8765 / UDP 8766) on first run; if it needs admin rights, Windows shows one UAC prompt. Skip with `-no-firewall`.
 - **Whole-folder transfer** — pick a main folder (even Internal Storage root) with the system folder picker; the entire tree is transferred preserving structure.
-- **Fast** — 6 parallel keep-alive file streams + 2 MB buffers to saturate WiFi.
+- **Fast** — 8 parallel streams; big files are split into 16 MB ranges sent in parallel (both directions), 4 MB socket buffers on the PC.
+- **WiFi band aware** — the PC switches itself to the router's saved 5 GHz network when it starts on 2.4 GHz (skip with `-no-band`); the phone shows its band and opens the WiFi panel in one tap.
+- **Live progress on the PC** — the dashboard shows a progress bar, files, data and ETA for the running transfer.
 - **Uninterruptible** — Android foreground service + wake locks so hours-long transfers are not killed; per-file retry on errors.
 - **Resume** — stop/pause/reconnect any time. Already-transferred files (same name + size) are skipped automatically.
 - **Private** — data never leaves your router. The PC writes into one save folder you choose.

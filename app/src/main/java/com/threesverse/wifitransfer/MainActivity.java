@@ -5,6 +5,7 @@ import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -118,6 +119,9 @@ public class MainActivity extends Activity {
     private TextView rxStatus;
     private Button receiveBtn;
     private TextView rxProgress;
+    private TextView bandText;
+    private Button bandBtn;
+    private long lastBandCheck = 0;
     private volatile boolean receiving = false;
     private long lastOutboxPoll = 0;
     private boolean legacyWritePending = false;
@@ -262,6 +266,17 @@ public class MainActivity extends Activity {
         c1.addView(space(8));
         status = label("Status: waiting for the PC…", 12, false, textSub);
         c1.addView(status);
+        c1.addView(space(6));
+        bandText = label("", 12, false, textSub);
+        c1.addView(bandText);
+        bandBtn = btnGhost("Switch to 5 GHz WiFi");
+        bandBtn.setOnClickListener(v -> openWifiPanel());
+        bandBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.topMargin = dp(6);
+        c1.addView(bandBtn, bLp);
+        refreshBand();
         root.addView(c1);
         root.addView(space(10));
 
@@ -934,26 +949,46 @@ public class MainActivity extends Activity {
         receiveBtn.setEnabled(false);
         rxProgress.setText("Connecting…");
         new Thread(() -> {
-            int ok = 0, failed = 0;
+            java.util.concurrent.atomic.AtomicInteger ok = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger failed = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger started = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.ExecutorService files = java.util.concurrent.Executors.newFixedThreadPool(3);
+            java.util.concurrent.ExecutorService ranges = java.util.concurrent.Executors.newFixedThreadPool(8);
             try {
                 JSONObject list = getJson("http://" + ip + ":8765/outbox/list");
-                JSONArray files = list == null ? null : list.optJSONArray("files");
-                if (files == null) throw new Exception("Could not read the PC queue");
-                int total = files.length();
-                for (int i = 0; i < total; i++) {
-                    JSONObject f = files.optJSONObject(i);
-                    if (f == null) continue;
-                    String name = f.optString("name", "file_" + i);
-                    final int idx = i + 1, idxTotal = total;
-                    runOnUiThread(() -> rxProgress.setText("Receiving " + idx + "/" + idxTotal + ": " + name));
-                    try {
-                        downloadToDownloads(ip, name);
-                        ok++;
-                    } catch (Exception e) {
-                        failed++;
-                    }
+                JSONArray arr = list == null ? null : list.optJSONArray("files");
+                if (arr == null) throw new Exception("Could not read the PC queue");
+                JSONObject hello = getJson("http://" + ip + ":8765/hello");
+                JSONArray caps = hello == null ? null : hello.optJSONArray("caps");
+                boolean rangeOk = false;
+                for (int i = 0; caps != null && i < caps.length(); i++) {
+                    if ("range".equals(caps.optString(i))) rangeOk = true;
                 }
-                final int okF = ok, failF = failed;
+                final boolean useRanges = rangeOk;
+                final int total = arr.length();
+                List<java.util.concurrent.Future<?>> jobs = new ArrayList<>();
+                for (int i = 0; i < total; i++) {
+                    JSONObject f = arr.optJSONObject(i);
+                    if (f == null) continue;
+                    final String name = f.optString("name", "file_" + i);
+                    final long size = f.optLong("size", -1);
+                    jobs.add(files.submit(() -> {
+                        int idx = started.incrementAndGet();
+                        runOnUiThread(() -> rxProgress.setText("Receiving " + idx + "/" + total + ": " + name));
+                        try {
+                            if (useRanges && size >= RX_CHUNK_MIN) {
+                                downloadRanged(ip, name, size, ranges);
+                            } else {
+                                downloadToDownloads(ip, name);
+                            }
+                            ok.incrementAndGet();
+                        } catch (Exception e) {
+                            failed.incrementAndGet();
+                        }
+                    }));
+                }
+                for (java.util.concurrent.Future<?> j : jobs) j.get();
+                final int okF = ok.get(), failF = failed.get();
                 runOnUiThread(() -> {
                     rxProgress.setText(okF + " file(s) received"
                             + (failF > 0 ? ", " + failF + " failed" : "")
@@ -970,8 +1005,119 @@ public class MainActivity extends Activity {
                     receiving = false;
                     receiveBtn.setEnabled(true);
                 });
+            } finally {
+                files.shutdownNow();
+                ranges.shutdownNow();
             }
         }, "receive").start();
+    }
+
+    private static final long RX_CHUNK_MIN = 48L << 20;
+    private static final long RX_CHUNK = 16L << 20;
+
+    /** v1.6.0: big PC → phone file as parallel HTTP Range requests, each
+     * written at its own offset (FileChannel positional writes are
+     * thread-safe). The PC keeps the file until /outbox/done acks it. */
+    private void downloadRanged(String ip, String name, long size,
+                                java.util.concurrent.ExecutorService ranges) throws Exception {
+        String enc = URLEncoder.encode(name, StandardCharsets.UTF_8.name());
+        String url = "http://" + ip + ":8765/outbox/file?name=" + enc;
+        ContentResolver cr = getContentResolver();
+        Uri uri = null;
+        File legacy = null;
+        android.os.ParcelFileDescriptor pfd;
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, sanitizeFileName(name));
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, guessMime(name));
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + RX_SUBDIR);
+            cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) throw new Exception("Could not create the download entry");
+            pfd = cr.openFileDescriptor(uri, "rw");
+        } else {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), RX_SUBDIR);
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("Could not create " + dir);
+            legacy = new File(dir, sanitizeFileName(name));
+            pfd = android.os.ParcelFileDescriptor.open(legacy,
+                    android.os.ParcelFileDescriptor.MODE_READ_WRITE | android.os.ParcelFileDescriptor.MODE_CREATE
+                            | android.os.ParcelFileDescriptor.MODE_TRUNCATE);
+        }
+        if (pfd == null) throw new Exception("Could not open the download file");
+        boolean done = false;
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(pfd.getFileDescriptor())) {
+            final java.nio.channels.FileChannel ch = fos.getChannel();
+            List<java.util.concurrent.Future<?>> parts = new ArrayList<>();
+            for (long off = 0; off < size; off += RX_CHUNK) {
+                final long a = off, b = Math.min(size, off + RX_CHUNK) - 1;
+                parts.add(ranges.submit(() -> {
+                    Exception last = null;
+                    for (int attempt = 1; attempt <= 4; attempt++) {
+                        try {
+                            fetchRange(url, a, b, ch);
+                            return null;
+                        } catch (Exception e) {
+                            last = e;
+                            Thread.sleep(800L * attempt);
+                        }
+                    }
+                    throw last;
+                }));
+            }
+            for (java.util.concurrent.Future<?> f : parts) f.get();
+            done = true;
+        } finally {
+            try { pfd.close(); } catch (Exception ignore) { }
+            if (!done) {
+                if (uri != null) cr.delete(uri, null, null);
+                if (legacy != null) legacy.delete();
+            }
+        }
+        if (uri != null) {
+            ContentValues fin = new ContentValues();
+            fin.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(uri, fin, null, null);
+        }
+        postJson("http://" + ip + ":8765/outbox/done",
+                new JSONObject().put("names", new JSONArray().put(name)).toString());
+    }
+
+    private void fetchRange(String url, long a, long b, java.nio.channels.FileChannel ch) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("Range", "bytes=" + a + "-" + b);
+        if (c.getResponseCode() != 206) throw new Exception("HTTP " + c.getResponseCode());
+        try (InputStream in = c.getInputStream()) {
+            byte[] buf = new byte[1 << 20];
+            long pos = a;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(buf, 0, n);
+                while (bb.hasRemaining()) pos += ch.write(bb, pos);
+            }
+            if (pos != b + 1) throw new Exception("short range");
+        }
+    }
+
+    private void postJson(String url, String body) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(bytes.length);
+            c.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(bytes);
+            }
+            c.getResponseCode();
+        } catch (Exception ignore) {
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private JSONObject getJson(String urlStr) {
@@ -1229,11 +1375,55 @@ public class MainActivity extends Activity {
         logText.setText(sb.toString());
     }
 
+    /** v1.6.0: show the WiFi band. Apps cannot pick the radio band on
+     * Android 10+, so on 2.4 GHz we say so and open the WiFi panel in one tap
+     * (the router's 5 GHz network is typically 5-10x faster). */
+    private void refreshBand() {
+        lastBandCheck = System.currentTimeMillis();
+        if (bandText == null) return;
+        int freq = -1, link = -1;
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                    getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            android.net.wifi.WifiInfo wi = wm == null ? null : wm.getConnectionInfo();
+            if (wi != null) {
+                freq = wi.getFrequency();
+                link = wi.getLinkSpeed();
+            }
+        } catch (Exception ignore) {
+        }
+        String band = freq >= 5925 ? "6 GHz" : freq >= 4900 ? "5 GHz" : freq >= 2400 ? "2.4 GHz" : "";
+        if (band.isEmpty()) {
+            bandText.setText("WiFi: not connected");
+            bandBtn.setVisibility(View.GONE);
+            return;
+        }
+        String speed = link > 0 ? "  •  link " + link + " Mbps" : "";
+        if (band.equals("2.4 GHz")) {
+            bandText.setText("WiFi: 2.4 GHz" + speed + " — slow band. Connect the phone (and PC) to your router's 5 GHz network for full speed.");
+            bandBtn.setVisibility(View.VISIBLE);
+        } else {
+            bandText.setText("WiFi: " + band + speed + " — fast band");
+            bandBtn.setVisibility(View.GONE);
+        }
+    }
+
+    private void openWifiPanel() {
+        try {
+            startActivity(new Intent(Build.VERSION.SDK_INT >= 29
+                    ? android.provider.Settings.Panel.ACTION_WIFI
+                    : android.provider.Settings.ACTION_WIFI_SETTINGS));
+        } catch (Exception e) {
+            startActivity(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS));
+        }
+    }
+
     private void pollLoop() {
         ui.postDelayed(new Runnable() {
             @Override
             public void run() {
                 if (!uiRunning) return;
+                if (System.currentTimeMillis() - lastBandCheck > 3000) refreshBand();
                 TransferService.State s = TransferService.STATE;
                 phaseText.setText(s.message.isEmpty() ? "No transfer running." : s.message);
                 switch (s.phase) {

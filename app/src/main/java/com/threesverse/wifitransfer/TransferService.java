@@ -56,7 +56,10 @@ public class TransferService extends Service {
 
     private static final String CHANNEL_ID = "transfer";
     private static final int NOTIF_ID = 1001;
-    private static final int WORKERS = 6;
+    private static final int WORKERS = 8;
+    /** v1.6.0: files above this go as parallel byte ranges (PC 1.6.0+). */
+    private static final long CHUNK_MIN_FILE = 48L << 20;
+    private static final long CHUNK = 16L << 20;
     private static final int RETRIES = 3;
     private static final int BUF = 2 << 20; // 2 MB
 
@@ -99,6 +102,8 @@ public class TransferService extends Service {
     private final ThreadLocal<byte[]> uploadBuffer =
             ThreadLocal.withInitial(() -> new byte[BUF]);
     private ExecutorService pool;
+    /** PC advertised /chunk support in /hello. */
+    private volatile boolean pcChunks = false;
     private Thread manager;
 
     private volatile boolean paused = false;
@@ -121,7 +126,7 @@ public class TransferService extends Service {
         super.onCreate();
         // HttpURLConnection pools keep-alive connections per host; raise the
         // default pool cap (5) so all parallel workers can reuse connections.
-        System.setProperty("http.maxConnections", String.valueOf(WORKERS + 2));
+        System.setProperty("http.maxConnections", String.valueOf(WORKERS + 4));
         notifMgr = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
                 "WiFi Transfer", NotificationManager.IMPORTANCE_LOW);
@@ -314,6 +319,29 @@ public class TransferService extends Service {
 
             // Phase 3: manifest - resume support (skip what PC already has)
             Map<String, Long> pc = fetchManifest();
+            JSONObject hello = httpGetJson("/hello");
+            org.json.JSONArray caps = hello == null ? null : hello.optJSONArray("caps");
+            pcChunks = false;
+            for (int i = 0; caps != null && i < caps.length(); i++) {
+                if ("chunk".equals(caps.optString(i))) pcChunks = true;
+            }
+            // v1.6.0: tell the PC what is coming (minus what it already has)
+            // so its dashboard can show a live progress bar + ETA.
+            try {
+                long planBytes = 0;
+                int planFiles = 0;
+                for (SafTree.Entry e : all) {
+                    Long have = pc == null ? null : pc.get(e.relPath);
+                    if (have != null && have == e.size) continue;
+                    planBytes += e.size;
+                    planFiles++;
+                }
+                JSONObject plan = new JSONObject();
+                plan.put("files", planFiles);
+                plan.put("bytes", planBytes);
+                httpPostJson("/plan", plan.toString());
+            } catch (Exception ignore) {
+            }
             synchronized (manifest) {
                 manifest.clear();
                 if (pc != null) manifest.putAll(pc);
@@ -392,18 +420,42 @@ public class TransferService extends Service {
                 continue;
             }
 
-            inFlight.incrementAndGet();
             STATE.currentFile = e.relPath;
             STATE.currentSize = e.size;
             STATE.currentBytes = 0;
             final SafTree.Entry entry = e;
-            pool.execute(() -> {
-                try {
-                    uploadWithRetry(entry);
-                } finally {
-                    inFlight.decrementAndGet();
+            if (pcChunks && e.size >= CHUNK_MIN_FILE) {
+                // One big file = many parallel streams. A single TCP stream
+                // over WiFi stalls on airtime/latency; 8 ranges keep the
+                // link full the way download accelerators do.
+                final int parts = (int) ((e.size + CHUNK - 1) / CHUNK);
+                final AtomicInteger left = new AtomicInteger(parts);
+                final java.util.concurrent.atomic.AtomicBoolean failed =
+                        new java.util.concurrent.atomic.AtomicBoolean(false);
+                for (int i = 0; i < parts; i++) {
+                    final long off = i * CHUNK;
+                    final long len = Math.min(CHUNK, e.size - off);
+                    inFlight.incrementAndGet();
+                    pool.execute(() -> {
+                        try {
+                            if (failed.get() || cancelled) return;
+                            if (!rangeWithRetry(entry, off, len)) failed.set(true);
+                        } finally {
+                            if (left.decrementAndGet() == 0) finishChunked(entry, failed.get());
+                            inFlight.decrementAndGet();
+                        }
+                    });
                 }
-            });
+            } else {
+                inFlight.incrementAndGet();
+                pool.execute(() -> {
+                    try {
+                        uploadWithRetry(entry);
+                    } finally {
+                        inFlight.decrementAndGet();
+                    }
+                });
+            }
 
             long now = System.currentTimeMillis();
             if (now - lastNotif > 600) {
@@ -493,6 +545,107 @@ public class TransferService extends Service {
             STATE.message = "Fail: " + e.relPath
                     + (last != null ? " (" + last.getMessage() + ")" : "");
         }
+    }
+
+    private boolean rangeWithRetry(SafTree.Entry e, long off, long len) {
+        Exception last = null;
+        for (int attempt = 1; attempt <= RETRIES + 1 && !cancelled; attempt++) {
+            try {
+                uploadRange(e, off, len);
+                synchronized (STATE) {
+                    STATE.bytesDone += len;
+                }
+                return true;
+            } catch (Exception ex) {
+                last = ex;
+                try {
+                    Thread.sleep(1000L * attempt);
+                } catch (InterruptedException ie) {
+                    return false;
+                }
+            }
+        }
+        if (!cancelled && last != null) {
+            STATE.message = "Fail: " + e.relPath + " (" + last.getMessage() + ")";
+        }
+        return false;
+    }
+
+    private void finishChunked(SafTree.Entry e, boolean failed) {
+        if (cancelled) return;
+        if (failed) {
+            synchronized (STATE) {
+                STATE.filesFailed++;
+            }
+            return;
+        }
+        synchronized (STATE) {
+            STATE.filesDone++;
+        }
+        synchronized (manifest) {
+            manifest.put(e.relPath, e.size);
+        }
+    }
+
+    /** PUT one byte range; the PC writes it at its offset (PC 1.6.0 /chunk). */
+    private void uploadRange(SafTree.Entry e, long off, long len) throws Exception {
+        String q = URLEncoder.encode(e.relPath, StandardCharsets.UTF_8.name());
+        URL u = new URL("http://" + holder.host + ":" + holder.port + "/chunk?path=" + q
+                + "&off=" + off + "&total=" + e.size);
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
+        c.setRequestMethod("PUT");
+        c.setDoOutput(true);
+        c.setFixedLengthStreamingMode(len);
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("Content-Type", "application/octet-stream");
+        android.os.ParcelFileDescriptor pfd = null;
+        InputStream in = null;
+        try {
+            // Positioned read: seek straight to the range (skip() on a SAF
+            // stream would read through every earlier byte).
+            try {
+                pfd = cr.openFileDescriptor(e.docUri, "r");
+            } catch (Exception ignore) {
+                pfd = null;
+            }
+            if (pfd != null) {
+                java.io.FileInputStream fis = new java.io.FileInputStream(pfd.getFileDescriptor());
+                fis.getChannel().position(off);
+                in = fis;
+            } else {
+                in = cr.openInputStream(e.docUri);
+                if (in == null) throw new Exception("Could not open file: " + e.relPath);
+                long skipped = 0;
+                while (skipped < off) {
+                    long k = in.skip(off - skipped);
+                    if (k <= 0) throw new Exception("seek failed");
+                    skipped += k;
+                }
+            }
+            long sent = 0;
+            try (OutputStream out = c.getOutputStream()) {
+                byte[] buf = uploadBuffer.get();
+                while (sent < len) {
+                    int n = in.read(buf, 0, (int) Math.min(buf.length, len - sent));
+                    if (n <= 0) throw new Exception("file shorter than expected");
+                    out.write(buf, 0, n);
+                    sent += n;
+                    wireBytes.addAndGet(n);
+                }
+            }
+        } finally {
+            try { if (in != null) in.close(); } catch (Exception ignore) { }
+            try { if (pfd != null) pfd.close(); } catch (Exception ignore) { }
+        }
+        int code = c.getResponseCode();
+        InputStream rs = code < 400 ? c.getInputStream() : c.getErrorStream();
+        if (rs != null) {
+            byte[] sink = new byte[4096];
+            while (rs.read(sink) > 0) { /* drain: keep-alive reuse */ }
+            rs.close();
+        }
+        if (code != 200) throw new Exception("HTTP " + code);
     }
 
     private void uploadOnce(SafTree.Entry e) throws Exception {
