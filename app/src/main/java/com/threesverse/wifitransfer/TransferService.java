@@ -319,7 +319,6 @@ public class TransferService extends Service {
 
             // Phase 3: manifest - resume support (skip what PC already has)
             Map<String, Long> pc = fetchManifest();
-            JSONObject hello = httpGetJson("/hello");
             org.json.JSONArray caps = hello == null ? null : hello.optJSONArray("caps");
             pcChunks = false;
             for (int i = 0; caps != null && i < caps.length(); i++) {
