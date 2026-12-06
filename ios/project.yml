@@ -1,0 +1,23 @@
+name: Xfer
+options:
+  bundleIdPrefix: com.threesverse
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Xfer:
+    type: application
+    platform: iOS
+    sources: [Xfer]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.threesverse.wifitransfer
+        PRODUCT_NAME: Xfer
+        INFOPLIST_FILE: Xfer/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"

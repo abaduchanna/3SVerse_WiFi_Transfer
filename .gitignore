@@ -3,3 +3,7 @@ dist/
 *.apk
 *.exe
 !/.github/workflows/*
+
+ios/Xfer.xcodeproj/
+ios/build/
+ios/Payload/

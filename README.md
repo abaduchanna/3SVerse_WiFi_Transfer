@@ -2,7 +2,14 @@
 
 **Two-way WiFi file transfer - phone → PC and PC → phone - over your own router. No internet, no cloud, no size limit — transfer 128 GB+ folders in one go.**
 
-MIT licensed. Android app (APK) + Windows receiver (EXE).
+MIT licensed. **Android** (APK), **iPhone / iPad** (IPA), **Windows** (EXE) and **macOS** (DMG).
+
+| Platform | Download (Releases) | Role |
+|---|---|---|
+| Windows | `3SVerse-WiFi-Transfer-PC.exe` | PC side: receives from / sends to phones |
+| macOS (Intel + Apple Silicon) | `3SVerse-WiFi-Transfer-macOS.dmg` | same PC side, for a Mac |
+| Android | `3SVerse-WiFi-Transfer-Android.apk` | phone side |
+| iPhone / iPad (iOS 16+) | `3SVerse-WiFi-Transfer-iOS.ipa` | phone side |
 
 ## Why
 
@@ -22,6 +29,20 @@ your TP-Link (or any) router at the maximum speed both devices support — typic
 - **Uninterruptible** — Android foreground service + wake locks so hours-long transfers are not killed; per-file retry on errors.
 - **Resume** — stop/pause/reconnect any time. Already-transferred files (same name + size) are skipped automatically.
 - **Private** — data never leaves your router. The PC writes into one save folder you choose.
+
+## Install on Mac and iPhone (no Apple Developer account)
+
+**Mac:** open the `.dmg`, drag *3SVerse WiFi Transfer* to Applications. The app is
+ad-hoc signed (not notarized), so the first launch needs **right-click → Open → Open**
+(or System Settings › Privacy & Security › *Open Anyway*). The dashboard opens in
+your browser; files land in `~/Downloads/3SVerse WiFi Transfer`.
+
+**iPhone / iPad:** the `.ipa` is unsigned, the standard way open-source iOS apps ship
+on GitHub. Sideload it with [AltStore](https://altstore.io), [Sideloadly](https://sideloadly.io)
+or TrollStore (supported iOS versions only). With a free Apple ID the app must be
+refreshed every 7 days (AltStore does this automatically). In the app: *Find PC on
+this WiFi* (or type the PC's IP), then send Photos/Videos/Files or receive what the
+PC queued. Received files appear in the Files app › On My iPhone › Xfer.
 
 ## Setup (once)
 
