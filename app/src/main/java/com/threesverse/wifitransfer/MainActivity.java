@@ -758,6 +758,7 @@ public class MainActivity extends Activity {
         // standardize karo".
         Button b = new Button(this);
         b.setText(s);
+        b.setTooltipText(s);   // hover/long-press tooltip
         b.setAllCaps(false);
         b.setTextSize(14);
         b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -784,6 +785,7 @@ public class MainActivity extends Activity {
         // twin of the PC ghost hover (border-color + color -> cyan).
         Button b = new Button(this);
         b.setText(s);
+        b.setTooltipText(s);   // hover/long-press tooltip
         b.setAllCaps(false);
         b.setTextSize(14);
         int rest = dark ? Color.rgb(185, 181, 204) : Color.rgb(20, 18, 26);
