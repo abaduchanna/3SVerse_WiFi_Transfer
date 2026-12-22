@@ -243,6 +243,7 @@ public class MainActivity extends Activity {
         ipInput = new EditText(this);
         ipInput.setHint("PC IP like 192.168.1.5");
         ipInput.setSingleLine(true);
+        tip(ipInput, "Type the IP address shown in the PC app. Phone and PC must be on the same WiFi.");
         ipInput.setTextSize(14);
         ipInput.setTextColor(textMain);
         ipInput.setHintTextColor(textSub);
@@ -291,6 +292,7 @@ public class MainActivity extends Activity {
         c1b.addView(rxStatus);
         c1b.addView(space(8));
         receiveBtn = btn("Receive on Phone");
+        tip(receiveBtn, "Download the files waiting on your PC onto this phone over WiFi.");
         receiveBtn.setEnabled(false);
         receiveBtn.setOnClickListener(v -> startReceive());
         c1b.addView(receiveBtn, new LinearLayout.LayoutParams(
@@ -311,6 +313,7 @@ public class MainActivity extends Activity {
         c2.addView(space(8));
 
         Button pickBtn = btn("Choose the Main Folder (Internal Storage)");
+        tip(pickBtn, "Pick the folder on this phone whose files you want to send to the PC.");
         pickBtn.setOnClickListener(v -> pickFolder());
         c2.addView(pickBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -342,6 +345,7 @@ public class MainActivity extends Activity {
         c2.addView(space(8));
 
         startBtn = btn("Start Transfer");
+        tip(startBtn, "Send the selected files from this phone to the PC over WiFi.");
         startBtn.setTypeface(Typeface.DEFAULT_BOLD);
         startBtn.setOnClickListener(v -> startTransfer());
         c2.addView(startBtn, new LinearLayout.LayoutParams(
@@ -593,6 +597,7 @@ public class MainActivity extends Activity {
                         : checkedFiles.contains(n.docId));
 
         CheckBox cb = new CheckBox(this);
+        tip(cb, n.dir ? "Tick to send this whole folder. Untick to skip it." : "Tick to send this file. Untick to skip it.");
         cb.setChecked(checked);
         cb.setEnabled(true);
         cb.setScaleX(0.9f);
@@ -748,6 +753,18 @@ public class MainActivity extends Activity {
                     break;
             }
             return false;
+        });
+    }
+
+
+    /** Plain-language tip: long-press / hover tooltip, screen-reader hint, and shown when a keyboard or switch user focuses it. */
+    private void tip(View v, String text) {
+        if (v == null || text == null) return;
+        v.setTooltipText(text);
+        v.setContentDescription(v instanceof android.widget.TextView && ((android.widget.TextView) v).getText().length() > 0
+                ? ((android.widget.TextView) v).getText() + ". " + text : text);
+        v.setOnFocusChangeListener((x, has) -> {
+            if (has) android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show();
         });
     }
 
