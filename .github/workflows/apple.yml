@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Intel runner on purpose: GitHub had no free Apple-silicon Macs on Dec 22-23, so jobs were cancelled unstarted.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
