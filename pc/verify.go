@@ -71,7 +71,7 @@ func (u *upload) missing() []span {
 func (sv *Server) uploadFor(rel, id string, total int64) *upload {
 	sv.upMu.Lock()
 	defer sv.upMu.Unlock()
-	if sv.finished[id] {
+	if _, over := sv.finished[id]; over {
 		return nil
 	}
 	u := sv.uploads[rel]
@@ -79,7 +79,7 @@ func (sv *Server) uploadFor(rel, id string, total int64) *upload {
 		return u
 	}
 	if u != nil {
-		sv.finished[u.id] = true // stragglers of the replaced upload are dropped
+		sv.finished[u.id] = false // replaced: its stragglers are dropped
 	}
 	u = &upload{id: id, total: total, got: map[int64]int64{}}
 	sv.uploads[rel] = u
@@ -145,8 +145,12 @@ func (sv *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sv.upMu.Lock()
-	if sv.finished[id] {
+	if kept, over := sv.finished[id]; over {
 		sv.upMu.Unlock()
+		if !kept {
+			sv.writeJSONCode(w, http.StatusConflict, map[string]interface{}{"ok": false, "error": "another transfer sent a file with the same name"})
+			return
+		}
 		state("ok", nil) // the answer to an earlier finish was lost on the way
 		return
 	}

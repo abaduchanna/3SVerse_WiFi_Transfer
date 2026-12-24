@@ -126,7 +126,7 @@ public class TransferService extends Service {
     private volatile int mode = NetLane.WIFI;
     private NetLane lane;
     /** Set in Both mode, so that WiFi traffic can not move to mobile data. */
-    private Network wifiNet;
+    private volatile Network wifiNet;
     /** Bytes given to the Internet lane, retries included. */
     private final AtomicLong netWire = new AtomicLong();
     private long netSampleBytes;
@@ -138,7 +138,11 @@ public class TransferService extends Service {
     private final ConcurrentLinkedQueue<Work> bigWork = new ConcurrentLinkedQueue<>();
     /** Hashes files and waits for the PC's check, away from the upload threads. */
     private ExecutorService checkPool;
-    private Thread manager;
+    /** True from Start until every thread of that transfer has ended. */
+    private volatile boolean running = false;
+    private volatile int lastStartId;
+    /** WiFi connections in use, so Stop does not wait for their timeouts. */
+    private final Set<HttpURLConnection> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private volatile boolean paused = false;
     private volatile boolean cancelled = false;
@@ -171,8 +175,11 @@ public class TransferService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : ACTION_STOP;
+        lastStartId = startId;
         if (ACTION_START.equals(action)) {
             startAsForeground("Preparing transfer…");
+            if (running) return START_NOT_STICKY; // one transfer at a time
+            running = true;
             acquireLocks();
             cr = getContentResolver();
             cancelled = false;
@@ -191,33 +198,39 @@ public class TransferService extends Service {
             wireBytes.set(0L);
             netWire.set(0L);
             netRate = 0;
+            inFlight.set(0);
             smallWork.clear();
             bigWork.clear();
             // Guard: a broken intent (missing host/port) must never surface as
             // a confusing "Could not reach PC address null:0" network error.
             if (mode != NetLane.NET
                     && (holder.host == null || holder.host.trim().isEmpty() || holder.port <= 0)) {
-                STATE.phase = State.ERROR;
                 STATE.error = "Internal error: PC address was not passed to the transfer. "
                         + "Please fully close the app, reopen it, and press Start Transfer again.";
                 STATE.message = "Error: " + STATE.error;
                 notify("Transfer error");
+                running = false;
                 stopForegroundService();
+                STATE.phase = State.ERROR;
                 return START_NOT_STICKY;
             }
             startManager();
-        } else if (ACTION_PAUSE.equals(action)) {
+        } else if (!running) {
+            stopSelf(startId);
+        } else if (ACTION_PAUSE.equals(action) && STATE.phase == State.TRANSFERRING) {
             paused = true;
             STATE.phase = State.PAUSED;
             STATE.message = "Paused - tap Resume to continue.";
             notify("Paused - tap Resume to continue");
-        } else if (ACTION_RESUME.equals(action)) {
+        } else if (ACTION_RESUME.equals(action) && STATE.phase == State.PAUSED) {
             paused = false;
             STATE.phase = State.TRANSFERRING;
+            STATE.message = "Sending…";
             notify("Resuming transfer…");
         } else if (ACTION_STOP.equals(action)) {
             cancelled = true;
             paused = false;
+            STATE.message = "Stopping…";
         }
         return START_NOT_STICKY;
     }
@@ -298,11 +311,13 @@ public class TransferService extends Service {
     // ------------------------------------------------------------------
 
     private void startManager() {
-        manager = new Thread(this::runManager, "xfer-manager");
-        manager.start();
+        new Thread(this::runManager, "xfer-manager").start();
     }
 
     private void runManager() {
+        // The end state is shown last: Start works again only when this is all over.
+        int end = State.IDLE;
+        String endMessage = "Transfer stopped. Press Start again to resume the remaining files.";
         try {
             // Phase 1: hello (PC reachable?)
             STATE.phase = State.SCANNING;
@@ -352,9 +367,8 @@ public class TransferService extends Service {
             STATE.bytesTotal = total;
             STATE.message = all.size() + " files • " + human(total);
             if (all.isEmpty()) {
-                STATE.phase = State.DONE;
-                STATE.message = "No files found (empty folder).";
-                stopForegroundService();
+                end = State.DONE;
+                endMessage = "No files found (empty folder).";
                 return;
             }
 
@@ -394,6 +408,7 @@ public class TransferService extends Service {
                 queue.clear();
                 queue.addAll(all);
             }
+            if (cancelled) return;
             STATE.phase = State.TRANSFERRING;
             checkPool = Executors.newFixedThreadPool(2);
             pool = Executors.newFixedThreadPool(WORKERS + NET_WORKERS);
@@ -402,12 +417,9 @@ public class TransferService extends Service {
             resetSpeedSample();
             dispatchLoop();
 
-            if (cancelled) {
-                STATE.phase = State.IDLE;
-                STATE.message = "Transfer stopped. Press Start again to resume the remaining files.";
-            } else {
-                STATE.phase = State.DONE;
-                STATE.message = "Done! " + STATE.filesDone + " files sent, "
+            if (!cancelled) {
+                end = State.DONE;
+                endMessage = "Done! " + STATE.filesDone + " files sent, "
                         + STATE.filesSkipped + " were already on the PC, "
                         + STATE.filesFailed + " failed."
                         + (STATE.filesVerified > 0
@@ -424,17 +436,20 @@ public class TransferService extends Service {
                 notify("Transfer complete");
             }
         } catch (Exception e) {
-            STATE.phase = State.ERROR;
-            STATE.error = e.getMessage() == null ? e.toString() : e.getMessage();
-            STATE.message = "Error: " + STATE.error;
-            notify("Transfer error");
-        } finally {
-            shutdownPool();
-            if (lane != null) {
-                lane.close();
-                lane = null;
+            if (!cancelled) {
+                end = State.ERROR;
+                STATE.error = e.getMessage() == null ? e.toString() : e.getMessage();
+                endMessage = "Error: " + STATE.error;
+                notify("Transfer error");
             }
+        } finally {
+            cancelled = true; // ends the workers
+            shutdownPool();
+            lane = null;
+            running = false;
             stopForegroundService();
+            STATE.message = endMessage;
+            STATE.phase = end;
         }
     }
 
@@ -478,6 +493,13 @@ public class TransferService extends Service {
             STATE.laneNote = "Internet only: the PC was not found on this WiFi";
             mode = NetLane.NET;
             return overNet;
+        }
+        String here = overWifi.optString("id"), there = overNet.optString("id");
+        if (!here.equals(there)) {
+            STATE.laneNote = "WiFi only: the code belongs to a different PC";
+            lane.close();
+            lane = null;
+            return overWifi;
         }
         mode = NetLane.BOTH;
         return overWifi;
@@ -661,21 +683,26 @@ public class TransferService extends Service {
     }
 
     private void shutdownPool() {
-        if (pool != null) {
-            pool.shutdownNow();
-            pool = null;
+        if (pool != null) pool.shutdownNow();
+        if (checkPool != null) checkPool.shutdownNow();
+        for (HttpURLConnection c : open) c.disconnect();
+        if (lane != null) lane.close();
+        // A worker that outlived this transfer would disturb the next one.
+        try {
+            if (pool != null) pool.awaitTermination(40, java.util.concurrent.TimeUnit.SECONDS);
+            if (checkPool != null) checkPool.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignore) {
         }
-        if (checkPool != null) {
-            checkPool.shutdownNow();
-            checkPool = null;
-        }
+        pool = null;
+        checkPool = null;
+        open.clear();
     }
 
     private void stopForegroundService() {
         releaseLocks();
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);
-        stopSelf();
+        stopSelf(lastStartId); // not if a newer command is waiting
     }
 
     // ------------------------------------------------------------------
@@ -698,6 +725,7 @@ public class TransferService extends Service {
                 return;
             } catch (Exception ex) {
                 last = ex;
+                if (mode == NetLane.BOTH) wifiNet = findWifi(); // it changes on reconnect
                 try {
                     Thread.sleep(1200L * attempt);
                 } catch (InterruptedException ie) {
@@ -728,6 +756,7 @@ public class TransferService extends Service {
                 return true;
             } catch (Exception ex) {
                 last = ex;
+                if (mode == NetLane.BOTH) wifiNet = findWifi();
                 try {
                     Thread.sleep(1000L * attempt);
                 } catch (InterruptedException ie) {
@@ -895,6 +924,11 @@ public class TransferService extends Service {
         }
     }
 
+    /** Without this, a wrong size from the storage provider would send a cut file. */
+    private static void expectEnd(InputStream in) throws Exception {
+        if (in.read() != -1) throw new Exception("file is larger than listed, open the folder again");
+    }
+
     private HttpURLConnection wifiPut(String target, long len) throws Exception {
         HttpURLConnection c = wifi(target);
         c.setRequestMethod("PUT");
@@ -925,6 +959,7 @@ public class TransferService extends Service {
                 return;
             }
             HttpURLConnection c = wifiPut(target, len);
+            open.add(c);
             long sent = 0;
             try (OutputStream out = c.getOutputStream()) {
                 byte[] buf = uploadBuffer.get();
@@ -937,6 +972,7 @@ public class TransferService extends Service {
                 }
             }
             expectOk(c);
+            open.remove(c);
         }
     }
 
@@ -950,6 +986,7 @@ public class TransferService extends Service {
                 final int size = (int) e.size;
                 NetLane.Reply r = lane.call("PUT", target, size + (pcSha ? 32 : 0), (buf, at) -> {
                     readFully(in, buf, at, size);
+                    expectEnd(in);
                     if (pcSha) {
                         md.update(buf, at, size);
                         md.digest(buf, at + size, 32);
@@ -959,6 +996,7 @@ public class TransferService extends Service {
                 return;
             }
             HttpURLConnection c = wifiPut(target, e.size + (pcSha ? 32 : 0));
+            open.add(c);
             long sent = 0;
             try (OutputStream out = c.getOutputStream()) {
                 byte[] buf = uploadBuffer.get();
@@ -971,9 +1009,11 @@ public class TransferService extends Service {
                     STATE.currentBytes = sent;
                 }
                 if (sent != e.size) throw new Exception("file shorter than expected");
+                expectEnd(in);
                 if (pcSha) out.write(md.digest());
             }
             expectOk(c);
+            open.remove(c);
         }
     }
 
@@ -1013,7 +1053,15 @@ public class TransferService extends Service {
             }
             return new JSONObject(new String(answer, StandardCharsets.UTF_8));
         } catch (Exception ex) {
-            return null;
+            if (mode != NetLane.BOTH || cancelled) return null;
+            // WiFi dropped: ask over the Internet lane instead
+            wifiNet = findWifi();
+            try {
+                return new JSONObject(new String(lane.call(method, target, b.length,
+                        (buf, at) -> System.arraycopy(b, 0, buf, at, b.length), netWire).body, StandardCharsets.UTF_8));
+            } catch (Exception alsoDown) {
+                return null;
+            }
         } finally {
             if (c != null) c.disconnect();
         }

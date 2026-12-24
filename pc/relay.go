@@ -96,7 +96,7 @@ func open(gcm cipher.AEAD, box []byte) ([]byte, error) {
 }
 
 func newLane(sv *Server) *internetLane {
-	l := &internetLane{sv: sv, client: &http.Client{Timeout: 2 * time.Minute}, state: "off"}
+	l := &internetLane{sv: sv, client: &http.Client{Timeout: 10 * time.Minute}, state: "off"}
 	if b, err := os.ReadFile(l.file()); err == nil && len(strings.TrimSpace(string(b))) == 16 {
 		l.code = strings.TrimSpace(string(b))
 	}

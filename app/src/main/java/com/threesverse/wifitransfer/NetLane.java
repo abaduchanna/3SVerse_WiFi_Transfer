@@ -56,6 +56,7 @@ final class NetLane {
     private ConnectivityManager.NetworkCallback callback;
     private volatile Network cellular;
     private volatile boolean up = true;
+    private final java.util.Set<HttpURLConnection> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     NetLane(String code) throws Exception {
         room = hex(sha256("3sverse-room:" + code));
@@ -103,6 +104,7 @@ final class NetLane {
 
     void close() {
         up = false;
+        for (HttpURLConnection c : open) c.disconnect();
         if (callback != null) {
             try {
                 cm.unregisterNetworkCallback(callback);
@@ -113,6 +115,14 @@ final class NetLane {
     }
 
     Reply call(String method, String target, int len, Body body, AtomicLong sent) throws Exception {
+        try {
+            return send(method, target, len, body, sent);
+        } catch (OutOfMemoryError e) {
+            throw new Exception("not enough memory on the phone");
+        }
+    }
+
+    private Reply send(String method, String target, int len, Body body, AtomicLong sent) throws Exception {
         byte[] head = new JSONObject().put("m", method).put("p", target)
                 .put("t", System.currentTimeMillis()).toString().getBytes(StandardCharsets.UTF_8);
         byte[] plain = new byte[4 + head.length + len];
@@ -130,6 +140,15 @@ final class NetLane {
         URL u = new URL(relay + "/v1/" + room + "/rpc");
         Network n = cellular;
         HttpURLConnection c = (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
+        open.add(c);
+        try {
+            return exchange(c, box, size, aes, sent);
+        } finally {
+            open.remove(c);
+        }
+    }
+
+    private Reply exchange(HttpURLConnection c, byte[] box, int size, Cipher aes, AtomicLong sent) throws Exception {
         c.setRequestMethod("POST");
         c.setDoOutput(true);
         c.setFixedLengthStreamingMode(size);

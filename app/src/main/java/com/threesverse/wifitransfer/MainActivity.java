@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
         TextView title = label("3SVERSE WIFI TRANSFER", 16, true, textMain);
         title.setLetterSpacing(0.18f);
         title.setGravity(Gravity.CENTER);
-        TextView sub = label("PHONE → PC · LOCAL WIFI · NO CLOUD", 10, false, textSub);
+        TextView sub = label("PHONE → PC · WIFI + INTERNET", 10, false, textSub);
         sub.setTextSize(9.5f);
         sub.setTextColor(dark ? Color.rgb(139, 135, 160) : textSub);
         sub.setLetterSpacing(0.3f);
@@ -360,7 +360,9 @@ public class MainActivity extends Activity {
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         pauseBtn = btnGhost("Pause");
-        pauseBtn.setOnClickListener(v -> startService(svc(TransferService.ACTION_PAUSE)));
+        pauseBtn.setOnClickListener(v -> startService(svc(
+                TransferService.STATE.phase == TransferService.State.PAUSED
+                        ? TransferService.ACTION_RESUME : TransferService.ACTION_PAUSE)));
         stopBtn = btnGhost("Stop");
         stopBtn.setOnClickListener(v -> startService(svc(TransferService.ACTION_STOP)));
         row2.addView(pauseBtn, new LinearLayout.LayoutParams(
@@ -1621,7 +1623,11 @@ public class MainActivity extends Activity {
                         break;
                 }
                 startBtn.setEnabled(s.phase != TransferService.State.TRANSFERRING
-                        && s.phase != TransferService.State.SCANNING);
+                        && s.phase != TransferService.State.SCANNING
+                        && s.phase != TransferService.State.PAUSED);
+                pauseBtn.setEnabled(s.phase == TransferService.State.TRANSFERRING
+                        || s.phase == TransferService.State.PAUSED);
+                pauseBtn.setText(s.phase == TransferService.State.PAUSED ? "Resume" : "Pause");
                 pollOutboxTick();
                 ui.postDelayed(this, 500);
             }

@@ -349,3 +349,36 @@ func TestOldPhoneStillWorks(t *testing.T) {
 		t.Fatal("bad file kept")
 	}
 }
+
+func TestOwnHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"192.168.1.5:8765": true, "[::1]:8765": true, "localhost:8765": true, "MY-PC:8765": true, "my-pc.local": true,
+		"evil.example.com:8765": false, "192.168.1.5.evil.com": false,
+	} {
+		if ownHost(host) != want {
+			t.Errorf("%s: want %v", host, want)
+		}
+	}
+}
+
+func TestReplacedUploadIsNotCalledFinished(t *testing.T) {
+	sv := NewServer(t.TempDir())
+	do := func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://127.0.0.1"+target, strings.NewReader(body))
+		w := httptest.NewRecorder()
+		sv.ServeHTTP(w, r)
+		return w
+	}
+	do("PUT", "/chunk?path=a.bin&off=0&total=4&u=one", "abcd")
+	do("PUT", "/chunk?path=a.bin&off=0&total=4&u=two", "wxyz")
+	sum := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+	if w := do("POST", "/finish?path=a.bin&total=4&u=one&sha256="+sum("abcd"), ""); w.Code != 409 {
+		t.Fatal("replaced upload:", w.Code, w.Body)
+	}
+	if w := do("POST", "/finish?path=a.bin&total=4&u=two&sha256="+sum("wxyz"), ""); !strings.Contains(w.Body.String(), `"ok"`) || w.Code != 200 {
+		t.Fatal("second upload:", w.Code, w.Body)
+	}
+	if b, _ := os.ReadFile(filepath.Join(sv.root, "a.bin")); string(b) != "wxyz" {
+		t.Fatalf("kept %q", b)
+	}
+}

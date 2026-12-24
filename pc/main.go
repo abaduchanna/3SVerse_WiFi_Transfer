@@ -212,7 +212,8 @@ type Server struct {
 
         upMu     sync.Mutex // guards the three below (verify.go)
         uploads  map[string]*upload
-        finished map[string]bool
+        finished map[string]bool // true = kept, false = replaced by another upload
+        id       string          // lets a phone see that WiFi and the code reach the same PC
         sums     map[string]*sumEntry
 
         lane *internetLane // optional Internet lane (relay.go)
@@ -225,6 +226,7 @@ func NewServer(root string) *Server {
                 st:       NewStats(root),
                 uploads:  map[string]*upload{},
                 finished: map[string]bool{},
+                id:       newCode(),
                 sums:     map[string]*sumEntry{},
         }
         sv.lane = newLane(sv)
@@ -296,7 +298,21 @@ func (sv *Server) writeJSONCode(w http.ResponseWriter, code int, obj interface{}
         w.Write(body)
 }
 
+// ownHost refuses names a website could point at this PC (DNS rebinding).
+// Phones use the IP address; a plain computer name or name.local also works.
+func ownHost(host string) bool {
+        if h, _, err := net.SplitHostPort(host); err == nil {
+                host = h
+        }
+        host = strings.ToLower(strings.Trim(host, "[]"))
+        return net.ParseIP(host) != nil || !strings.Contains(host, ".") || strings.HasSuffix(host, ".local")
+}
+
 func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+        if !ownHost(r.Host) {
+                http.Error(w, "unknown host name", http.StatusForbidden)
+                return
+        }
         switch {
         case r.URL.Path == "/" && r.Method == "GET":
                 sv.serveGUI(w, r)
@@ -331,7 +347,7 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
                 }
                 oc, ob := sv.outboxStats()
                 sv.writeJSON(w, map[string]interface{}{
-                        "ok": true, "app": "3SVerse WiFi Transfer", "version": version,
+                        "ok": true, "app": "3SVerse WiFi Transfer", "version": version, "id": sv.id,
                         "free": free, "outbox": oc, "outboxBytes": ob,
                         "caps": []string{"chunk", "range", "sha256", "internet"},
                         "band": wifiBand(),

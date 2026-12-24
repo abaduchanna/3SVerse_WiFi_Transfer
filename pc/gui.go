@@ -201,7 +201,7 @@ header .sub{font-size:10.5px;letter-spacing:.3em;color:#6ee7ef}
 .btn:focus-visible,#log:focus-visible{outline:2px solid #6ee7ef;outline-offset:2px}
 .btn:active{transform:translateY(1px)}
 .hint{font-size:11px;color:#9b97b3;margin-top:9px;line-height:1.6}
-.logwrap{margin-top:4px}
+.logwrap{margin-top:14px}
 .logwrap h2{font-size:10.5px;letter-spacing:.24em;color:#6ee7ef;font-weight:500;margin-bottom:9px}
 #log{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#b9b5cc;background:#12101a;border:1px solid #232130;border-radius:12px;padding:12px;height:150px;overflow-y:auto;white-space:pre-wrap;word-break:break-all}
 /* Fixed brand footer, the 3SVerse standard used by ALL four surfaces
@@ -219,7 +219,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <header>
 <img src="/assets/logo.png" alt="3S Verse">
 <h1 class="mono">3SVERSE WIFI <span class="hl">TRANSFER</span></h1>
-<div class="sub mono">PC RECEIVER &middot; PHONE &rarr; PC &middot; LOCAL WIFI &middot; NO CLOUD</div>
+<div class="sub mono">PC RECEIVER &middot; PHONE &rarr; PC &middot; WIFI + INTERNET &middot; SHA-256 CHECKED</div>
 </header>
 <div class="chip" id="chip" role="status" aria-live="polite"><span class="dot"></span><span id="chiptext">Waiting for the phone&hellip;</span></div>
 <div class="grid">
@@ -256,7 +256,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <span class="hint" id="outbox-summary" style="align-self:center"></span>
 </div>
 </div>
-<div class="card" id="net-card" style="display:none">
+<div class="card" id="net-card" style="display:none;margin:14px 0">
 <div class="k" style="margin-bottom:10px">Internet transfer (phone &rarr; PC)</div>
 <div class="row">
 <button class="btn btn-primary" id="net-toggle" onclick="setNet(!netOn,false)">Turn on</button>

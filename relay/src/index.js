@@ -12,7 +12,10 @@
 import { DurableObject } from "cloudflare:workers";
 
 const MAX_BODY = 20 * 1024 * 1024;
-const ANSWER_TIMEOUT = 110_000;
+const PICKUP_TIMEOUT = 30_000; // the PC must fetch the request
+const UPLOAD_TIMEOUT = 480_000; // a slow phone may take this long to send it
+const ANSWER_TIMEOUT = 100_000; // counted from the moment the PC has all of it
+const PING_LIMIT = 100_000; // the PC pings every 25 s
 const fail = (status, error) => Response.json({ ok: false, error }, { status });
 
 export default {
@@ -38,9 +41,12 @@ export class Room extends DurableObject {
     if (kind === "body") {
       const p = this.pending.get(n);
       if (!p?.body) return fail(404, "gone");
+      const { readable, writable } = new FixedLengthStream(p.size);
       const body = p.body;
       p.body = null;
-      return new Response(body, { headers: { "Content-Type": "application/octet-stream" } });
+      p.wait(UPLOAD_TIMEOUT);
+      this.ctx.waitUntil(body.pipeTo(writable).then(() => p.wait(ANSWER_TIMEOUT), () => p.answer(null)));
+      return new Response(readable, { headers: { "Content-Type": "application/octet-stream" } });
     }
     return this.rpc(req);
   }
@@ -50,6 +56,7 @@ export class Room extends DurableObject {
     for (const old of this.ctx.getWebSockets()) old.close(4000, "replaced");
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(Date.now());
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -57,7 +64,9 @@ export class Room extends DurableObject {
     const size = Number(req.headers.get("Content-Length"));
     if (!(size > 0 && size <= MAX_BODY)) return fail(413, "bad size");
     const pc = this.ctx.getWebSockets().find((w) => w.readyState === WebSocket.OPEN);
-    if (!pc) return fail(503, "pc offline");
+    // a PC that went to sleep leaves an open socket without pings
+    const seen = pc && Math.max(pc.deserializeAttachment() ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(pc)?.getTime() ?? 0);
+    if (!pc || Date.now() - seen > PING_LIMIT) return fail(503, "pc offline");
     // The account's daily request quota is shared with other services, so the
     // relay takes its share in blocks from one counter and stops at the cap.
     if (this.allowance <= 0) {
@@ -70,8 +79,12 @@ export class Room extends DurableObject {
     const n = crypto.randomUUID();
     let timer;
     const answer = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(null), ANSWER_TIMEOUT);
-      this.pending.set(n, { body: req.body, answer: resolve });
+      const wait = (ms) => {
+        clearTimeout(timer);
+        if (this.pending.has(n)) timer = setTimeout(() => resolve(null), ms);
+      };
+      this.pending.set(n, { body: req.body, size, answer: resolve, wait });
+      wait(PICKUP_TIMEOUT);
     });
     try {
       pc.send(n);
