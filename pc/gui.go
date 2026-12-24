@@ -256,6 +256,15 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <span class="hint" id="outbox-summary" style="align-self:center"></span>
 </div>
 </div>
+<div class="card" id="net-card" style="display:none">
+<div class="k" style="margin-bottom:10px">Internet transfer (phone &rarr; PC)</div>
+<div class="row">
+<button class="btn btn-primary" id="net-toggle" onclick="setNet(!netOn,false)">Turn on</button>
+<button class="btn btn-ghost" id="net-new" style="display:none" onclick="setNet(true,true)">New code</button>
+</div>
+<div class="path mono" id="net-code" style="margin-top:9px;display:none;font-size:1.2em"></div>
+<div class="hint" id="net-status" role="status">Off. Files use WiFi only.</div>
+</div>
 <div class="card logwrap">
 <h2>RECEIVE LOG</h2>
 <div id="log" role="log" aria-live="polite" tabindex="0">Waiting for the phone app on the same WiFi&hellip;</div>
@@ -326,6 +335,18 @@ box.style.display='block';
 var lines=[];for(var i=0;i<fs.length&&i<12;i++){lines.push(fs[i].name+'  ('+human(fs[i].size)+')')}
 if(fs.length>12)lines.push('... and '+(fs.length-12)+' more');
 box.textContent=lines.join('\n')})}
+var netOn=false;
+function showNet(n){netOn=n.on;document.getElementById('net-card').style.display='';
+document.getElementById('net-toggle').textContent=n.on?'Turn off':'Turn on';
+document.getElementById('net-new').style.display=n.on?'':'none';
+var c=document.getElementById('net-code');c.style.display=n.on?'':'none';if(c.textContent!==n.code)c.textContent=n.code;
+var t='Off. Files use WiFi only.';
+if(n.on){t=n.state==='ready'?'Ready. Type this code in the phone app, then choose Internet or Both. The phone uses its mobile data.':(n.detail||'Connecting\u2026');
+if(n.bytes>0)t+=' Received over the Internet: '+human(n.bytes)+'.'}
+var s=document.getElementById('net-status');if(s.textContent!==t)s.textContent=t}
+function net(o,q){return fetch('/internet'+(q||''),o).then(function(r){if(!r.ok)throw 0;return r.json()}).then(showNet).catch(function(){})}
+function setNet(on,fresh){net({method:'POST'},'?on='+(on?1:0)+(fresh?'&new=1':''))}
+setInterval(net,2500);net();
 setInterval(pollOutbox,2000);pollOutbox(true);
 setInterval(poll,1000);poll();
 </script>

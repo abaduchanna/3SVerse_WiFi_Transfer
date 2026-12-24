@@ -1,6 +1,6 @@
 # 3SVerse WiFi Transfer
 
-**Two-way WiFi file transfer - phone → PC and PC → phone - over your own router. No internet, no cloud, no size limit — transfer 128 GB+ folders in one go.**
+**Two-way WiFi file transfer - phone → PC and PC → phone - over your own router. No size limit, no cloud storage, and no internet needed (an optional Internet mode can help) — transfer 128 GB+ folders in one go.**
 
 MIT licensed. **Android** (APK), **iPhone / iPad** (IPA), **Windows** (EXE) and **macOS** (DMG).
 
@@ -18,6 +18,8 @@ uses your **local network only**: the phone streams files straight to the PC ove
 your TP-Link (or any) router at the maximum speed both devices support — typically
 **20–80+ MB/s** on 5 GHz WiFi instead of 1–3 MB/s through the internet.
 
+- **WiFi, Internet or Both** (Android, v1.8.0) - choose on the phone. *Both* sends over WiFi and mobile data at the same time; *Internet* works when the phone is away from the PC's network. Turn on **Internet transfer** on the PC dashboard and type its code on the phone. It is off by default.
+- **Checked with SHA-256** (v1.8.0) - a file counts as sent only after the PC has compared its SHA-256 with the phone's. Lost or damaged parts are sent again.
 - **Two-way** — the phone sends folders to the PC; the PC dashboard ("Send to phone" card) queues files that the phone pulls into its Downloads folder.
 - **Native app window** — the PC dashboard opens in a real app window (WebView2). Fallbacks: Edge/Chrome app window → default browser (force the old behaviour with `-browser`).
 - **Auto-discovery** — start the PC server, open the app on the phone: PC address fills in automatically (UDP broadcast). Manual IP entry also supported.
@@ -109,6 +111,15 @@ the notification keeps the progress.
 | Blank white window / "can't read and write to its data directory" | **Run the exe normally (double-click) — do NOT use "Run as administrator".** The firewall prompt already handles admin rights itself. If the native window still fails, the dashboard opens in your browser instead (or start it with `-browser`). |
 | Transfer stops at night | Battery optimization killed the service — set battery to Unrestricted (see above). The next Start resumes where it left off. |
 | Duplicate folders | If you renamed the PC save folder between runs, the manifest starts empty — point it back to the original folder to get resume. |
+
+## Internet mode: what to expect
+
+- *Both* adds at most your phone's mobile **upload** speed. On fast 5 GHz WiFi the gain is small; on slow WiFi it can be large.
+- Mobile data can cost money. The phone shows how much Internet data the transfer has used.
+- Files are encrypted on the phone (AES-256-GCM) with a key made from the code on the PC. They pass through a relay that cannot read them and does not store them. Only uploads work this way; the dashboard and "Send to phone" stay on your WiFi.
+- Anyone who has the code can send files to your PC while Internet transfer is on. Press **New code** to shut out old phones.
+- The relay has a daily limit shared by all users. When it is used up, *Both* continues over WiFi.
+- The iPhone app uses WiFi only. It checks SHA-256 too.
 
 ## How it works
 

@@ -33,6 +33,8 @@ import android.widget.ImageView;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioGroup;
+import android.widget.RadioButton;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -80,6 +82,8 @@ public class MainActivity extends Activity {
     private int bg, card, textMain, textSub, accentDark, line;
 
     private EditText ipInput;
+    private EditText codeInput;
+    private RadioGroup modeGroup;
     private TextView status;
     private TextView foundPc;
     private TextView rootLabel;
@@ -266,6 +270,7 @@ public class MainActivity extends Activity {
         tLp.leftMargin = dp(8);
         row.addView(testBtn, tLp);
         c1.addView(row);
+        addModePicker(c1);
 
         c1.addView(space(8));
         status = label("Status: waiting for the PC…", 12, false, textSub);
@@ -1036,10 +1041,13 @@ public class MainActivity extends Activity {
                 JSONObject hello = getJson("http://" + ip + ":8765/hello");
                 JSONArray caps = hello == null ? null : hello.optJSONArray("caps");
                 boolean rangeOk = false;
+                boolean shaOk = false;
                 for (int i = 0; caps != null && i < caps.length(); i++) {
                     if ("range".equals(caps.optString(i))) rangeOk = true;
+                    if ("sha256".equals(caps.optString(i))) shaOk = true;
                 }
                 final boolean useRanges = rangeOk;
+                final boolean checkSum = shaOk;
                 final int total = arr.length();
                 List<java.util.concurrent.Future<?>> jobs = new ArrayList<>();
                 for (int i = 0; i < total; i++) {
@@ -1051,8 +1059,8 @@ public class MainActivity extends Activity {
                         int idx = started.incrementAndGet();
                         runOnUiThread(() -> rxProgress.setText("Receiving " + idx + "/" + total + ": " + name));
                         try {
-                            if (useRanges && size >= RX_CHUNK_MIN) {
-                                downloadRanged(ip, name, size, ranges);
+                            if (useRanges && size >= (checkSum ? 0 : RX_CHUNK_MIN)) {
+                                downloadRanged(ip, name, size, ranges, checkSum);
                             } else {
                                 downloadToDownloads(ip, name);
                             }
@@ -1094,7 +1102,7 @@ public class MainActivity extends Activity {
      * written at its own offset (FileChannel positional writes are
      * thread-safe). The PC keeps the file until /outbox/done acks it. */
     private void downloadRanged(String ip, String name, long size,
-                                java.util.concurrent.ExecutorService ranges) throws Exception {
+                                java.util.concurrent.ExecutorService ranges, boolean checkSum) throws Exception {
         String enc = URLEncoder.encode(name, StandardCharsets.UTF_8.name());
         String url = "http://" + ip + ":8765/outbox/file?name=" + enc;
         ContentResolver cr = getContentResolver();
@@ -1141,6 +1149,7 @@ public class MainActivity extends Activity {
                 }));
             }
             for (java.util.concurrent.Future<?> f : parts) f.get();
+            if (checkSum) comparePcSum(ip, enc, pfd.getFileDescriptor());
             done = true;
         } finally {
             try { pfd.close(); } catch (Exception ignore) { }
@@ -1156,6 +1165,27 @@ public class MainActivity extends Activity {
         }
         postJson("http://" + ip + ":8765/outbox/done",
                 new JSONObject().put("names", new JSONArray().put(name)).toString());
+    }
+
+    /** v1.8.0: throws unless the saved file has the SHA-256 the PC reports. */
+    private void comparePcSum(String ip, String enc, java.io.FileDescriptor fd) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        java.io.FileInputStream in = new java.io.FileInputStream(fd); // the caller closes fd
+        in.getChannel().position(0);
+        byte[] buf = new byte[1 << 20];
+        int n;
+        while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        String mine = NetLane.hex(md.digest());
+        int noAnswer = 0;
+        while (true) {
+            JSONObject r = getJson("http://" + ip + ":8765/outbox/sum?name=" + enc);
+            if (r != null && "ok".equals(r.optString("state"))) {
+                if (mine.equals(r.optString("sha256"))) return;
+                throw new Exception("SHA-256 does not match");
+            }
+            if (r == null && ++noAnswer > 5) throw new Exception("no SHA-256 from the PC");
+            Thread.sleep(400);
+        }
     }
 
     private void fetchRange(String url, long a, long b, java.nio.channels.FileChannel ch) throws Exception {
@@ -1369,6 +1399,55 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** v1.8.0: WiFi, Internet or both. The choice and the code are remembered. */
+    private void addModePicker(LinearLayout card) {
+        final android.content.SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        card.addView(space(12));
+        card.addView(label("Send over", 12, true, textMain));
+        modeGroup = new RadioGroup(this);
+        modeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        String[] names = {"WiFi", "Internet", "Both"};
+        for (int i = 0; i < names.length; i++) {
+            RadioButton b = new RadioButton(this);
+            b.setId(i + 1);
+            b.setText(names[i]);
+            b.setTextColor(textMain);
+            b.setTextSize(14);
+            b.setMinHeight(dp(48));
+            modeGroup.addView(b, new RadioGroup.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        card.addView(modeGroup);
+
+        codeInput = new EditText(this);
+        codeInput.setHint("Code from the PC app");
+        codeInput.setSingleLine(true);
+        codeInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        codeInput.setTextSize(14);
+        codeInput.setTextColor(textMain);
+        codeInput.setHintTextColor(textSub);
+        codeInput.setBackground(ipInput.getBackground().getConstantState().newDrawable().mutate());
+        codeInput.setPadding(dp(12), 0, dp(12), 0);
+        codeInput.setMinHeight(dp(48));
+        codeInput.setText(saved.getString("netCode", ""));
+        card.addView(codeInput);
+        final TextView note = label("", 12, false, textSub);
+        card.addView(space(6));
+        card.addView(note);
+
+        modeGroup.setOnCheckedChangeListener((g, id) -> {
+            int mode = id - 1;
+            codeInput.setVisibility(mode == NetLane.WIFI ? View.GONE : View.VISIBLE);
+            note.setText(mode == NetLane.WIFI ? "Phone and PC on the same WiFi. Uses no Internet data."
+                    : mode == NetLane.NET ? "Works from anywhere. In the PC app, turn on Internet transfer and type its code here. Without WiFi this uses mobile data."
+                    : "WiFi and mobile data together. Mobile data can cost money. In the PC app, turn on Internet transfer and type its code here.");
+            saved.edit().putInt("sendMode", mode).apply();
+        });
+        modeGroup.check(saved.getInt("sendMode", NetLane.WIFI) + 1);
+    }
+
     private String friendlyRoot(String docId) {
         if (docId == null) return "?";
         if (docId.equals("primary:")) return "Internal Storage";
@@ -1378,9 +1457,18 @@ public class MainActivity extends Activity {
 
     private void startTransfer() {
         final String ip = ipInput.getText().toString().trim();
-        if (ip.isEmpty()) {
+        final int mode = modeGroup.getCheckedRadioButtonId() - 1;
+        final String code = NetLane.cleanCode(codeInput.getText().toString());
+        if (mode != NetLane.NET && ip.isEmpty()) {
             Toast.makeText(this, "Enter the PC IP first (or let the PC server run)", Toast.LENGTH_SHORT).show();
             return;
+        }
+        if (mode != NetLane.WIFI) {
+            if (code == null) {
+                Toast.makeText(this, "Type the 16-character code from the PC app", Toast.LENGTH_LONG).show();
+                return;
+            }
+            getPreferences(MODE_PRIVATE).edit().putString("netCode", codeInput.getText().toString().trim()).apply();
         }
         if (rootUriStr == null) {
             Toast.makeText(this, "Choose the Main Folder first", Toast.LENGTH_SHORT).show();
@@ -1406,6 +1494,8 @@ public class MainActivity extends Activity {
         i.putExtra("treeUri", rootUriStr);
         i.putExtra("host", ip);
         i.putExtra("port", 8765);
+        i.putExtra("mode", mode);
+        i.putExtra("code", code);
         i.putExtra("selDirs", selDirs.toArray(new String[0]));
         i.putExtra("selFiles", selFiles.toArray(new String[0]));
         i.putExtra("exclDirs", excludedDirs.toArray(new String[0]));
@@ -1510,7 +1600,10 @@ public class MainActivity extends Activity {
                         totalText.setText("Files: " + s.filesDone + " / " + s.filesTotal
                                 + "  •  " + human(s.bytesDone) + " / " + human(s.bytesTotal)
                                 + "  •  " + human(s.bytesPerSec) + "/s"
-                                + "  •  ETA " + eta(s));
+                                + "  •  ETA " + eta(s)
+                                + (s.netBytes > 0 ? "\nWiFi " + human(s.wifiPerSec) + "/s, Internet "
+                                + human(s.netPerSec) + "/s (" + human(s.netBytes) + " used)" : "")
+                                + (s.laneNote.isEmpty() ? "" : "\n" + s.laneNote));
                         totalBar.setProgress(s.bytesTotal > 0
                                 ? (int) (10000.0 * s.bytesDone / s.bytesTotal) : 0);
                         break;

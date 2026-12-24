@@ -51,7 +51,7 @@ const (
         port      = 8765
         discPort  = 8766
         discMagic = "3SVERSE-XFER"
-        version   = "1.6.0"
+        version   = "1.8.0"
 )
 
 var driveRe = regexp.MustCompile(`^[A-Za-z]:`)
@@ -114,6 +114,7 @@ type Stats struct {
         manifest  map[string]int64
         filesDone int64
         bytesDone int64
+        verified  int64 // files whose SHA-256 matched the phone's copy
         speed     float64
         wireBytes int64
         lastT     time.Time
@@ -208,6 +209,26 @@ type Server struct {
         outbox   string
         st       *Stats
         sentName string // last outbox file served, for the console log
+
+        upMu     sync.Mutex // guards the three below (verify.go)
+        uploads  map[string]*upload
+        finished map[string]bool
+        sums     map[string]*sumEntry
+
+        lane *internetLane // optional Internet lane (relay.go)
+}
+
+func NewServer(root string) *Server {
+        sv := &Server{
+                root:     root,
+                outbox:   filepath.Join(root, ".outbox"),
+                st:       NewStats(root),
+                uploads:  map[string]*upload{},
+                finished: map[string]bool{},
+                sums:     map[string]*sumEntry{},
+        }
+        sv.lane = newLane(sv)
+        return sv
 }
 
 // outboxStats returns the number of files waiting for the phone.
@@ -295,6 +316,11 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
         case r.URL.Path == "/stats" && r.Method == "GET":
                 sv.serveStats(w, r)
 
+        case r.URL.Path == "/internet" && (r.Method == "GET" || r.Method == "POST"):
+
+                sv.handleInternet(w, r)
+
+
         case r.URL.Path == "/open-folder" && r.Method == "POST":
                 sv.openFolder(w, r)
 
@@ -307,7 +333,7 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
                 sv.writeJSON(w, map[string]interface{}{
                         "ok": true, "app": "3SVerse WiFi Transfer", "version": version,
                         "free": free, "outbox": oc, "outboxBytes": ob,
-                        "caps": []string{"chunk", "range"},
+                        "caps": []string{"chunk", "range", "sha256", "internet"},
                         "band": wifiBand(),
                 })
 
@@ -337,6 +363,12 @@ func (sv *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
                 }
                 r.Body.Close()
                 sv.writeJSON(w, map[string]interface{}{"ok": true})
+
+        case r.URL.Path == "/finish" && r.Method == "POST":
+                sv.handleFinish(w, r)
+
+        case r.URL.Path == "/outbox/sum" && r.Method == "GET":
+                sv.handleOutboxSum(w, r)
 
         case r.URL.Path == "/chunk" && r.Method == "PUT":
                 sv.handleChunk(w, r)
@@ -451,7 +483,12 @@ func (sv *Server) handleFile(w http.ResponseWriter, r *http.Request) {
         final := filepath.Join(sv.root, filepath.FromSlash(rel))
         tmp := final + ".part"
 
-        n, err := streamToFile(r, tmp, sv.st.addWireBytes)
+        verified := r.URL.Query().Get("sha") == "tail"
+        store := streamToFile
+        if verified {
+                store = receiveWithTail
+        }
+        n, err := store(r, tmp, sv.st.addWireBytes)
         if err == nil {
                 err = os.Rename(tmp, final)
         }
@@ -460,14 +497,8 @@ func (sv *Server) handleFile(w http.ResponseWriter, r *http.Request) {
                 sv.writeJSONCode(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "error": err.Error()})
                 return
         }
-        sv.st.mu.Lock()
-        sv.st.manifest[rel] = n
-        sv.st.filesDone++
-        sv.st.bytesDone += n
-        f, b := sv.st.filesDone, sv.st.bytesDone
-        sv.st.mu.Unlock()
-        sv.logFile(rel, n, f, b)
-        sv.writeJSON(w, map[string]interface{}{"ok": true, "size": n})
+        sv.fileArrived(rel, n, verified)
+        sv.writeJSON(w, map[string]interface{}{"ok": true, "size": n, "verified": verified})
 }
 
 // logFile prints big files always and small ones at most ~4x a second:
@@ -506,6 +537,14 @@ func (sv *Server) handleChunk(w http.ResponseWriter, r *http.Request) {
                 sv.writeJSONCode(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "error": err.Error()})
                 return
         }
+        if id := q.Get("u"); id != "" { // 1.8.0+: /finish checks and renames
+                if err := sv.storeVerifiedChunk(r, rel, id, off, total); err != nil {
+                        sv.writeJSONCode(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "error": err.Error()})
+                        return
+                }
+                sv.writeJSON(w, map[string]interface{}{"ok": true})
+                return
+        }
         final := filepath.Join(sv.root, filepath.FromSlash(rel))
         tmp := final + ".part"
         n, err := writeRange(r, tmp, off, total, sv.st.addWireBytes)
@@ -537,13 +576,7 @@ func (sv *Server) handleChunk(w http.ResponseWriter, r *http.Request) {
                         sv.writeJSONCode(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "error": err.Error()})
                         return
                 }
-                sv.st.mu.Lock()
-                sv.st.manifest[rel] = total
-                sv.st.filesDone++
-                sv.st.bytesDone += total
-                f, b := sv.st.filesDone, sv.st.bytesDone
-                sv.st.mu.Unlock()
-                sv.logFile(rel, total, f, b)
+                sv.fileArrived(rel, total, false)
         }
         sv.writeJSON(w, map[string]interface{}{"ok": true, "complete": complete})
 }
@@ -630,11 +663,7 @@ func main() {
                 os.Exit(1)
         }
 
-        sv := &Server{
-                root:   saveDir,
-                outbox: filepath.Join(saveDir, ".outbox"),
-                st:     NewStats(saveDir),
-        }
+        sv := NewServer(saveDir)
         if err := os.MkdirAll(sv.outbox, 0o755); err != nil {
                 fmt.Println("Cannot create outbox folder:", err)
                 os.Exit(1)

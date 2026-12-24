@@ -4,6 +4,7 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import CryptoKit
 
 @main
 struct XferApp: App {
@@ -57,6 +58,8 @@ final class Model: ObservableObject {
         return URLSession(configuration: c)
     }()
 
+    /// PC 1.8.0+ checks each file against its SHA-256.
+    private var pcSha = false
     var base: String { "http://\(host.trimmingCharacters(in: .whitespaces)):8765" }
 
     // MARK: connect / discover
@@ -74,6 +77,7 @@ final class Model: ObservableObject {
             connected = false; status = "PC not reachable at \(h)"; return
         }
         connected = true
+        pcSha = (j["caps"] as? [String])?.contains("sha256") == true
         outbox = j["outbox"] as? Int ?? 0
         let band = j["band"] as? String ?? ""
         status = "Connected · PC v\(j["version"] as? String ?? "?")" + (band.isEmpty ? "" : " · PC on \(band)")
@@ -132,12 +136,41 @@ final class Model: ObservableObject {
         busy = false; fraction = 1; detail = msg
     }
 
+    nonisolated static func sha256(_ file: URL) -> SHA256.Digest? {
+        guard let h = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? h.close() }
+        var sum = SHA256()
+        while true {
+            let more: Bool? = autoreleasepool {
+                do {
+                    guard let d = try h.read(upToCount: 1 << 20), !d.isEmpty else { return false }
+                    sum.update(data: d)
+                    return true
+                } catch { return nil }
+            }
+            guard let more else { return nil }
+            if !more { return sum.finalize() }
+        }
+    }
+
+    /// `file` is our own temporary copy, so the hash can be added to its end.
+    nonisolated static func appendSHA(_ file: URL) -> Bool {
+        guard let sum = sha256(file), let h = try? FileHandle(forWritingTo: file) else { return false }
+        defer { try? h.close() }
+        do {
+            try h.seekToEnd()
+            try h.write(contentsOf: Data(sum))
+            return true
+        } catch { return false }
+    }
+
     // MARK: send (phone → PC)
 
-    nonisolated static func put(base: String, file: URL, meter: @escaping (Int64) -> Void) async -> Bool {
+    nonisolated static func put(base: String, file: URL, sha: Bool, meter: @escaping (Int64) -> Void) async -> Bool {
         let rel = "iPhone/" + file.lastPathComponent
         guard let q = rel.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-              let u = URL(string: "\(base)/file?path=\(q)") else { return false }
+              let u = URL(string: "\(base)/file?path=\(q)" + (sha ? "&sha=tail" : "")) else { return false }
+        if sha && !appendSHA(file) { return false }
         var r = URLRequest(url: u)
         r.httpMethod = "PUT"
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
@@ -160,19 +193,19 @@ final class Model: ObservableObject {
         begin(totalBytes, "Sending \(files.count) file(s)")
         await postJSON("/plan", ["files": files.count, "bytes": totalBytes])
 
-        let b = base
+        let b = base, sha = pcSha
         let meter: (Int64) -> Void = { [weak self] n in Task { @MainActor in self?.add(n) } }
         var ok = 0, failed = 0, next = 0
         await withTaskGroup(of: Bool.self) { g in
             while next < min(4, files.count) {
                 let f = files[next]; next += 1
-                g.addTask { await Model.put(base: b, file: f, meter: meter) }
+                g.addTask { await Model.put(base: b, file: f, sha: sha, meter: meter) }
             }
             while let r = await g.next() {
                 if r { ok += 1 } else { failed += 1 }
                 if next < files.count {
                     let f = files[next]; next += 1
-                    g.addTask { await Model.put(base: b, file: f, meter: meter) }
+                    g.addTask { await Model.put(base: b, file: f, sha: sha, meter: meter) }
                 }
             }
         }
@@ -194,11 +227,38 @@ final class Model: ObservableObject {
 
     // MARK: receive (PC → phone)
 
-    nonisolated static func get(base: String, name: String, into docs: URL) async -> Bool {
+    /// The PC hashes a queued file in the background, so ask until it is ready.
+    nonisolated static func pcSum(base: String, q: String) async -> String? {
+        guard let u = URL(string: "\(base)/outbox/sum?name=\(q)") else { return nil }
+        var noAnswer = 0
+        while noAnswer < 5 {
+            if let (d, _) = try? await session.data(from: u),
+               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               j["ok"] as? Bool == true {
+                if let sum = j["sha256"] as? String { return sum }
+            } else {
+                noAnswer += 1
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+        return nil
+    }
+
+    nonisolated static func get(base: String, name: String, sha: Bool, into docs: URL) async -> Bool {
         guard let q = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-              let u = URL(string: "\(base)/outbox/file?name=\(q)"),
-              let (tmp, resp) = try? await session.download(from: u),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return false }
+              let u = URL(string: "\(base)/outbox/file?name=\(q)") else { return false }
+        var r = URLRequest(url: u)
+        // With a Range the PC keeps the file until /outbox/done.
+        if sha { r.setValue("bytes=0-", forHTTPHeaderField: "Range") }
+        guard let (tmp, resp) = try? await session.download(for: r),
+              let code = (resp as? HTTPURLResponse)?.statusCode, code == 200 || code == 206 else { return false }
+        if sha {
+            guard let mine = sha256(tmp), let theirs = await pcSum(base: base, q: q),
+                  mine.map({ String(format: "%02x", $0) }).joined() == theirs else {
+                try? FileManager.default.removeItem(at: tmp)
+                return false
+            }
+        }
         let fm = FileManager.default
         let dest = docs.appendingPathComponent(name)
         try? fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -218,19 +278,19 @@ final class Model: ObservableObject {
         }
         begin(files.reduce(0) { $0 + $1.size }, "Receiving \(files.count) file(s)")
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let b = base
+        let b = base, sha = pcSha
         var got: [String] = [], next = 0
         await withTaskGroup(of: (OutFile, Bool).self) { g in
             while next < min(3, files.count) {
                 let f = files[next]; next += 1
-                g.addTask { (f, await Model.get(base: b, name: f.name, into: docs)) }
+                g.addTask { (f, await Model.get(base: b, name: f.name, sha: sha, into: docs)) }
             }
             while let r = await g.next() {
                 let (f, ok) = r
                 if ok { got.append(f.name); add(f.size) }
                 if next < files.count {
                     let f2 = files[next]; next += 1
-                    g.addTask { (f2, await Model.get(base: b, name: f2.name, into: docs)) }
+                    g.addTask { (f2, await Model.get(base: b, name: f2.name, sha: sha, into: docs)) }
                 }
             }
         }
