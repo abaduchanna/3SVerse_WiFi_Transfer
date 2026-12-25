@@ -41,18 +41,18 @@ jobs:
         run: |
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
             go build -trimpath -ldflags "-s -w -H=windowsgui" \
-            -o "../3SVerse-WiFi-Transfer-PC.exe" .
+            -o "../ChuckItOver-PC.exe" .
           # Guard: PE subsystem MUST be 2 (GUI). Without -H=windowsgui Go
           # builds a console app and a black CLI window opens next to the UI.
-          python3 -c "import struct,os; f='../3SVerse-WiFi-Transfer-PC.exe'; d=open(f,'rb').read(); pe=struct.unpack_from('<I',d,0x3C)[0]; sub=struct.unpack_from('<H',d,pe+0x5C)[0]; print('PE subsystem:',sub,'(2=GUI,3=console)'); assert sub==2, 'exe is still a CONSOLE app'"
-          file "../3SVerse-WiFi-Transfer-PC.exe" || true
+          python3 -c "import struct,os; f='../ChuckItOver-PC.exe'; d=open(f,'rb').read(); pe=struct.unpack_from('<I',d,0x3C)[0]; sub=struct.unpack_from('<H',d,pe+0x5C)[0]; print('PE subsystem:',sub,'(2=GUI,3=console)'); assert sub==2, 'exe is still a CONSOLE app'"
+          file "../ChuckItOver-PC.exe" || true
           ls -la ..
 
       - name: Smoke test (linux build serves /hello)
         working-directory: pc
         run: |
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "../3SVerse-WiFi-Transfer-Linux-x64" .
-          ../3SVerse-WiFi-Transfer-Linux-x64 -dir /tmp/xfer_smoke & SRVPID=$!
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "../ChuckItOver-Linux-x64" .
+          ../ChuckItOver-Linux-x64 -dir /tmp/xfer_smoke & SRVPID=$!
           sleep 2
           curl -sf http://127.0.0.1:8765/hello | grep -q '"ok":true'
           echo "smoke test OK"
@@ -65,16 +65,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: xfer-v${{ env.VERSION }}
-          name: 3SVerse WiFi Transfer v${{ env.VERSION }}
+          name: ChuckItOver v${{ env.VERSION }}
           body: |
+            3SVerse WiFi Transfer is now called ChuckItOver. It works with the older phone and
+            PC versions, and files still land in Downloads/3SVerse WiFi Transfer.
+
             Local WiFi file transfer - phone to PC. No internet, no cloud.
 
-            - `3SVerse-WiFi-Transfer-PC.exe` - single-file PC receiver (no install). Run it and the Studio-branded dashboard opens in your browser.
-            - `3SVerse-WiFi-Transfer-Android.apk` - Android app (side-load)
+            - `ChuckItOver-PC.exe` - single-file PC receiver (no install). Run it and the Studio-branded dashboard opens in your browser.
+            - `ChuckItOver-Android.apk` - Android app (side-load)
 
             Both devices must be on the SAME WiFi router network.
           files: |
-            3SVerse-WiFi-Transfer-PC.exe
-            3SVerse-WiFi-Transfer-Linux-x64
+            ChuckItOver-PC.exe
+            ChuckItOver-Linux-x64
           allow_updates: true
           make_latest: true

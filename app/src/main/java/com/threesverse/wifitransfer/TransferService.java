@@ -167,7 +167,7 @@ public class TransferService extends Service {
         System.setProperty("http.maxConnections", String.valueOf(WORKERS + 4));
         notifMgr = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
-                "WiFi Transfer", NotificationManager.IMPORTANCE_LOW);
+                "ChuckItOver", NotificationManager.IMPORTANCE_LOW);
         ch.setDescription("Progress of the folder transfer to your PC");
         notifMgr.createNotificationChannel(ch);
     }
@@ -267,7 +267,7 @@ public class TransferService extends Service {
     private Notification buildNotification(String text, long done, long total) {
         Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
-                .setContentTitle("3SVerse WiFi Transfer")
+                .setContentTitle("ChuckItOver")
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);

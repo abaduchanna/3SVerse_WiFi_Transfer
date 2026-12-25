@@ -23,8 +23,8 @@ android {
         applicationId = "com.threesverse.wifitransfer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.8.0"
+        versionCode = 29
+        versionName = "1.9.0"
     }
 
     signingConfigs {
@@ -54,5 +54,5 @@ android {
 }
 
 base {
-    archivesName.set("3SVerse_WiFi_Transfer")
+    archivesName.set("ChuckItOver")
 }

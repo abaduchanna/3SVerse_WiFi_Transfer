@@ -1,4 +1,4 @@
-// 3SVerse WiFi Transfer for iPhone / iPad.
+// ChuckItOver for iPhone / iPad.
 // Talks to the same PC app (pc/) as the Android build over plain HTTP on the
 // local WiFi: PUT /file to send, /outbox/list + /outbox/file to receive.
 import SwiftUI
@@ -432,7 +432,7 @@ struct ContentView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("WiFi Transfer")
+            .navigationTitle("ChuckItOver")
             .refreshable { await m.connect() }
         }
         .tint(brand)

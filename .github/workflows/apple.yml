@@ -40,7 +40,7 @@ jobs:
         run: |
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/xfer-arm64 .
           GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tmp/xfer-amd64 .
-          APP="../dist/3SVerse WiFi Transfer.app"
+          APP="../dist/ChuckItOver.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           lipo -create /tmp/xfer-arm64 /tmp/xfer-amd64 -output "$APP/Contents/MacOS/xfer"
           cp ../AppIcon.icns "$APP/Contents/Resources/"
@@ -48,8 +48,8 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleName</key><string>3SVerse WiFi Transfer</string>
-            <key>CFBundleDisplayName</key><string>3SVerse WiFi Transfer</string>
+            <key>CFBundleName</key><string>ChuckItOver</string>
+            <key>CFBundleDisplayName</key><string>ChuckItOver</string>
             <key>CFBundleIdentifier</key><string>com.threesverse.wifitransfer.mac</string>
             <key>CFBundleExecutable</key><string>xfer</string>
             <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -64,13 +64,13 @@ jobs:
           plutil -lint "$APP/Contents/Info.plist"
           codesign --force --deep -s - "$APP"
           cd ../dist
-          ditto -c -k --keepParent "3SVerse WiFi Transfer.app" ../3SVerse-WiFi-Transfer-macOS.zip
+          ditto -c -k --keepParent "ChuckItOver.app" ../ChuckItOver-macOS.zip
           ln -s /Applications Applications
-          hdiutil create -volname "3SVerse WiFi Transfer" -srcfolder . -ov -format UDZO ../3SVerse-WiFi-Transfer-macOS.dmg
+          hdiutil create -volname "ChuckItOver" -srcfolder . -ov -format UDZO ../ChuckItOver-macOS.dmg
 
       - name: Smoke test (mac build serves /hello)
         run: |
-          "dist/3SVerse WiFi Transfer.app/Contents/MacOS/xfer" -dir /tmp/xfer_smoke & PID=$!
+          "dist/ChuckItOver.app/Contents/MacOS/xfer" -dir /tmp/xfer_smoke & PID=$!
           sleep 3
           curl -sf http://127.0.0.1:8765/hello | grep -q '"ok":true'
           kill $PID
@@ -86,7 +86,7 @@ jobs:
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -25
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Xfer.app Payload/
-          zip -qry ../3SVerse-WiFi-Transfer-iOS.ipa Payload
+          zip -qry ../ChuckItOver-iOS.ipa Payload
           ls -la ..
 
       - name: Attach to release
@@ -94,9 +94,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: xfer-v${{ env.VERSION }}
-          name: 3SVerse WiFi Transfer v${{ env.VERSION }}
+          name: ChuckItOver v${{ env.VERSION }}
           files: |
-            3SVerse-WiFi-Transfer-macOS.dmg
-            3SVerse-WiFi-Transfer-macOS.zip
-            3SVerse-WiFi-Transfer-iOS.ipa
+            ChuckItOver-macOS.dmg
+            ChuckItOver-macOS.zip
+            ChuckItOver-iOS.ipa
           allow_updates: true

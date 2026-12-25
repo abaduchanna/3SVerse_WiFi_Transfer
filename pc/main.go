@@ -1,4 +1,4 @@
-// 3SVerse WiFi Transfer - PC side (single static exe, no installer).
+// ChuckItOver - PC side (single static exe, no installer).
 //
 // Run it: the firewall rules are added automatically (one UAC prompt the
 // first time) and the dashboard opens in a real app window (WebView2;
@@ -51,7 +51,7 @@ const (
         port      = 8765
         discPort  = 8766
         discMagic = "3SVERSE-XFER"
-        version   = "1.8.0"
+        version   = "1.9.0"
 )
 
 var driveRe = regexp.MustCompile(`^[A-Za-z]:`)
@@ -691,14 +691,14 @@ func main() {
         ip := lanIP()
         dash := fmt.Sprintf("http://127.0.0.1:%d/", port)
         fmt.Println("==================================================")
-        fmt.Println("  3SVerse WiFi Transfer  v" + version)
+        fmt.Println("  ChuckItOver  v" + version)
         fmt.Println("==================================================")
         fmt.Println("  Phone sends to  :  " + ip + ":" + fmt.Sprint(port))
         fmt.Println("  Save folder     :  " + saveDir)
         if b := wifiBand(); b != "" {
                 fmt.Println("  WiFi band       :  " + b)
         }
-        fmt.Println("  (to change save folder:  3SVerse-WiFi-Transfer-PC.exe -dir D:\\MyFolder)")
+        fmt.Println("  (to change save folder:  ChuckItOver-PC.exe -dir D:\\MyFolder)")
         fmt.Println("--------------------------------------------------")
         ensureFirewall()
         fmt.Println("--------------------------------------------------")

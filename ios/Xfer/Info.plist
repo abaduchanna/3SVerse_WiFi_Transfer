@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleDisplayName</key><string>WiFi Transfer</string>
+  <key>CFBundleDisplayName</key><string>ChuckItOver</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -15,7 +15,7 @@
   <key>UILaunchScreen</key><dict/>
   <key>UIFileSharingEnabled</key><true/>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
-  <key>NSLocalNetworkUsageDescription</key><string>WiFi Transfer finds and talks to the 3SVerse WiFi Transfer app on your PC over your local WiFi.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>ChuckItOver finds and talks to the ChuckItOver app on your PC over your local WiFi.</string>
   <key>NSPhotoLibraryUsageDescription</key><string>Pick photos and videos to send to your PC.</string>
   <key>NSAppTransportSecurity</key>
   <dict>

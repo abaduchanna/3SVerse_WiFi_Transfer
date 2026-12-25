@@ -137,14 +137,14 @@ const guiHTML = `<!DOCTYPE html>
 <html lang="en" class="booting"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07060b">
-<title>3SVerse WiFi Transfer — PC Receiver</title>
+<title>ChuckItOver — PC Receiver</title>
 <link rel="icon" href="/favicon.ico">
 <style>
 :root{color-scheme:dark}
 /* 3SVerse boot splash: pure CSS on <html>, paints before the page body */
 html{background:#07060b}
 html.booting::before{content:'';position:fixed;inset:0;z-index:2147483646;background:url(/assets/logo.png) center 42%/min(62vw,300px) auto no-repeat,#07060b}
-html.booting::after{content:'WIFI TRANSFER  \00B7  STARTING';position:fixed;left:50%;width:300px;margin-left:-150px;top:calc(42% + 64px);z-index:2147483647;text-align:center;font:600 11px/1 Roboto,Segoe UI,sans-serif;letter-spacing:.3em;color:#8b87a0;padding-bottom:26px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent) -60px 100%/60px 3px no-repeat,linear-gradient(90deg,#6ee7ef,#b57cf4,#e83dcc) 0 100%/0 3px no-repeat,linear-gradient(#232130,#232130) 0 100%/100% 3px no-repeat;animation:bootfill 2.4s cubic-bezier(.2,.7,.3,1) forwards,bootshine 1.2s linear infinite}
+html.booting::after{content:'CHUCKITOVER  \00B7  STARTING';position:fixed;left:50%;width:300px;margin-left:-150px;top:calc(42% + 64px);z-index:2147483647;text-align:center;font:600 11px/1 Roboto,Segoe UI,sans-serif;letter-spacing:.3em;color:#8b87a0;padding-bottom:26px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent) -60px 100%/60px 3px no-repeat,linear-gradient(90deg,#6ee7ef,#b57cf4,#e83dcc) 0 100%/0 3px no-repeat,linear-gradient(#232130,#232130) 0 100%/100% 3px no-repeat;animation:bootfill 2.4s cubic-bezier(.2,.7,.3,1) forwards,bootshine 1.2s linear infinite}
 @keyframes bootfill{0%{background-size:60px 3px,0 3px,100% 3px}35%{background-size:60px 3px,55% 3px,100% 3px}100%{background-size:60px 3px,92% 3px,100% 3px}}@keyframes bootshine{from{background-position:-60px 100%,0 100%,0 100%}to{background-position:300px 100%,0 100%,0 100%}}html.booting-out::after{animation:none;background-size:60px 3px,100% 3px,100% 3px;transition:background-size .2s ease,opacity .35s ease .15s}@media (prefers-reduced-motion:reduce){html.booting::after{animation:none;background-size:0 3px,60% 3px,100% 3px}}
 html.booting-out::before{opacity:0;transition:opacity .35s ease .15s}html.booting-out::after{opacity:0}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -218,7 +218,7 @@ footer .ver{position:absolute;right:10px;top:0;line-height:32px;letter-spacing:.
 <div class="wrap">
 <header>
 <img src="/assets/logo.png" alt="3S Verse">
-<h1 class="mono">3SVERSE WIFI <span class="hl">TRANSFER</span></h1>
+<h1 class="mono">CHUCK<span class="hl">ITOVER</span></h1>
 <div class="sub mono">PC RECEIVER &middot; PHONE &rarr; PC &middot; WIFI + INTERNET &middot; SHA-256 CHECKED</div>
 </header>
 <div class="chip" id="chip" role="status" aria-live="polite"><span class="dot"></span><span id="chiptext">Waiting for the phone&hellip;</span></div>

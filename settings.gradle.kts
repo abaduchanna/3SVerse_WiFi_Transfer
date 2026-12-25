@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "3SVerse_WiFi_Transfer"
+rootProject.name = "ChuckItOver"
 include(":app")

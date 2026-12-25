@@ -1,4 +1,4 @@
-# 3SVerse WiFi Transfer - R8/proguard rules (t197: anti-AI-reverse)
+# ChuckItOver - R8/proguard rules (t197: anti-AI-reverse)
 # R8 shrinks + obfuscates app logic; the manifest-driven service and the
 # SAF document-tree helper keep their names (system reflection surface).
 

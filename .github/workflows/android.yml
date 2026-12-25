@@ -36,8 +36,8 @@ jobs:
       - name: Rename APK for release
         run: |
           mkdir rel
-          cp app/build/outputs/apk/release/3SVerse_WiFi_Transfer-release.apk \
-             "rel/3SVerse-WiFi-Transfer-Android.apk"
+          cp app/build/outputs/apk/release/ChuckItOver-release.apk \
+             "rel/ChuckItOver-Android.apk"
           ls -la rel/
 
       - name: Attach APK to release
@@ -47,18 +47,21 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: xfer-v${{ env.VERSION }}
-          name: 3SVerse WiFi Transfer v${{ env.VERSION }}
+          name: ChuckItOver v${{ env.VERSION }}
           body: |
+            3SVerse WiFi Transfer is now called ChuckItOver. It works with the older phone and
+            PC versions, and files still land in Downloads/3SVerse WiFi Transfer.
+
             Local WiFi file transfer - phone to PC. No internet, no cloud.
 
-            - `3SVerse-WiFi-Transfer-PC.exe` - single-file PC receiver (no install)
-            - `3SVerse-WiFi-Transfer-Android.apk` - Android app (side-load)
+            - `ChuckItOver-PC.exe` - single-file PC receiver (no install)
+            - `ChuckItOver-Android.apk` - Android app (side-load)
 
             Both devices must be on the SAME WiFi router network.
 
             **Install tip:** if an older version is already installed, the new APK
             installs right over it (same signature). If Play Protect warns, choose
             "More details" > "Install anyway". Android 8.0+ required.
-          files: rel/3SVerse-WiFi-Transfer-Android.apk
+          files: rel/ChuckItOver-Android.apk
           allow_updates: true
           make_latest: true

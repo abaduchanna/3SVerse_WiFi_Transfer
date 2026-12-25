@@ -1,4 +1,4 @@
-// Blind relay for the "Internet" lane of 3SVerse WiFi Transfer.
+// Blind relay for the "Internet" lane of ChuckItOver.
 //
 // The PC keeps one WebSocket open while Internet transfer is switched on.
 // The phone POSTs an encrypted request; the relay hands the bytes to the PC

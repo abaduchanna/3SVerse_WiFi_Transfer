@@ -95,7 +95,7 @@ func openAppWindow(url string) bool {
                 Debug:     false,
                 DataPath:  dataDir,
                 WindowOptions: webview2.WindowOptions{
-                        Title:  "3SVerse WiFi Transfer",
+                        Title:  "ChuckItOver",
                         Width:  1160,
                         Height: 800,
                         Center: true,
@@ -120,7 +120,7 @@ func applyDarkWebViewTitlebar() {
         find := user32.NewProc("FindWindowW")
         setPos := user32.NewProc("SetWindowPos")
         setAttr := dwmapi.NewProc("DwmSetWindowAttribute")
-        title, _ := windows.UTF16PtrFromString("3SVerse WiFi Transfer")
+        title, _ := windows.UTF16PtrFromString("ChuckItOver")
         hwnd, _, _ := find.Call(0, uintptr(unsafe.Pointer(title)))
         if hwnd == 0 {
                 return

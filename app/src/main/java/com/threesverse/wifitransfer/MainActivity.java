@@ -64,7 +64,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 3SVerse WiFi Transfer - phone side.
+ * ChuckItOver - phone side.
  *
  * Pick a main folder once (usually Internal Storage = whole phone), browse it
  * in-app: folders expandable, checkbox = include whole folder, individual
@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
         root.addView(logo, lp0);
         root.addView(space(8));
 
-        TextView title = label("3SVERSE WIFI TRANSFER", 16, true, textMain);
+        TextView title = label("CHUCKITOVER", 16, true, textMain);
         title.setLetterSpacing(0.18f);
         title.setGravity(Gravity.CENTER);
         TextView sub = label("PHONE → PC · WIFI + INTERNET", 10, false, textSub);
